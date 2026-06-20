@@ -1,0 +1,40 @@
+.sector-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: rgba(13, 13, 13, 0.7);
+  border-radius: 12rpx;
+  padding: 16rpx 20rpx;
+  min-width: 160rpx;
+  margin-right: 12rpx;
+}
+
+.sector-rank {
+  font-size: 20rpx;
+  color: #555555;
+}
+
+.sector-name {
+  font-size: 26rpx;
+  color: #e8e8f0;
+  margin: 4rpx 0;
+  white-space: nowrap;
+}
+
+.sector-change {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}

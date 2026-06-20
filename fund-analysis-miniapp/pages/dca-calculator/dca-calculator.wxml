@@ -1,0 +1,96 @@
+<view class="page theme-{{theme}}">
+  <!-- 输入参数 -->
+  <view class="card">
+    <view class="section-title">定投参数</view>
+
+    <view class="param-item">
+      <text class="param-label">基金代码</text>
+      <input class="param-input" placeholder="输入基金代码" value="{{fundCode}}" bindinput="onCodeInput" bindblur="fetchFundInfo" />
+    </view>
+
+    <view class="param-item" wx:if="{{fundName}}">
+      <text class="param-label">基金名称</text>
+      <text class="param-value">{{fundName}}</text>
+    </view>
+
+    <view class="param-item">
+      <text class="param-label">定投金额（元/期）</text>
+      <input class="param-input" type="digit" placeholder="1000" value="{{amount}}" bindinput="onAmountInput" />
+    </view>
+
+    <view class="param-item">
+      <text class="param-label">定投周期</text>
+      <picker mode="selector" range="{{frequencyOptions}}" range-key="label" value="{{frequencyIndex}}" bindchange="onFrequencyChange">
+        <view class="param-picker">
+          {{frequencyOptions[frequencyIndex].label}}
+          <text class="picker-arrow">▼</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="param-item">
+      <text class="param-label">定投时长</text>
+      <picker mode="selector" range="{{durationOptions}}" range-key="label" value="{{durationIndex}}" bindchange="onDurationChange">
+        <view class="param-picker">
+          {{durationOptions[durationIndex].label}}
+          <text class="picker-arrow">▼</text>
+        </view>
+      </picker>
+    </view>
+
+    <button class="btn-primary" bindtap="calculate" loading="{{calculating}}">开始计算</button>
+  </view>
+
+  <!-- 计算结果 -->
+  <view class="card" wx:if="{{result}}">
+    <view class="section-title">计算结果</view>
+
+    <!-- 收益概览 -->
+    <view class="result-summary">
+      <view class="summary-item">
+        <text class="summary-label">投入总金额</text>
+        <text class="summary-value">¥{{result.totalInvestment}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">期末市值</text>
+        <text class="summary-value {{result.profitClass}}">¥{{result.finalValue}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">累计收益</text>
+        <text class="summary-value {{result.profitClass}}">{{result.profitText}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">累计收益率</text>
+        <text class="summary-value {{result.profitClass}}">{{result.profitRateText}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">年化收益率</text>
+        <text class="summary-value {{result.profitClass}}">{{result.annualizedRateText}}</text>
+      </view>
+    </view>
+
+    <!-- 定投明细 -->
+    <view class="detail-section">
+      <view class="section-title">定投明细</view>
+      <view class="detail-list">
+        <view class="detail-header">
+          <text class="detail-col">期数</text>
+          <text class="detail-col">日期</text>
+          <text class="detail-col">净值</text>
+          <text class="detail-col">市值</text>
+        </view>
+        <view class="detail-item" wx:for="{{result.details}}" wx:key="index" wx:if="{{index < 10}}">
+          <text class="detail-col">{{index + 1}}</text>
+          <text class="detail-col">{{item.date}}</text>
+          <text class="detail-col">{{item.nav}}</text>
+          <text class="detail-col">¥{{item.value}}</text>
+        </view>
+        <view class="detail-more" wx:if="{{result.details.length > 10}}">
+          <text class="text-dim">... 共 {{result.details.length}} 期</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <loading wx:if="{{calculating}}" text="计算中..." />
+</view>

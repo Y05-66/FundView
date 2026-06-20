@@ -1,0 +1,142 @@
+/* 骨架屏动画 */
+@keyframes skeleton-pulse {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton {
+  width: 100%;
+}
+
+/* 骨架线条 */
+.skeleton-line {
+  height: 24rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 37%,
+    rgba(255, 255, 255, 0.04) 63%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+  margin-bottom: 16rpx;
+}
+
+.skeleton-title {
+  height: 32rpx;
+  width: 40%;
+}
+
+.skeleton-desc {
+  height: 20rpx;
+  width: 60%;
+}
+
+/* 骨架头像 */
+.skeleton-avatar {
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 37%,
+    rgba(255, 255, 255, 0.04) 63%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+/* 卡片骨架 */
+.card .skeleton-header {
+  margin-bottom: 24rpx;
+}
+
+.card .skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+/* 列表骨架 */
+.skeleton-list-item {
+  display: flex;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.skeleton-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+/* 表格骨架 */
+.skeleton-table-header {
+  display: flex;
+  gap: 12rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.skeleton-table-row {
+  display: flex;
+  gap: 12rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.03);
+}
+
+.skeleton-cell {
+  flex: 1;
+  height: 24rpx;
+  border-radius: 4rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 37%,
+    rgba(255, 255, 255, 0.04) 63%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+
+/* 基金卡片骨架 */
+.skeleton-fund-card {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 12rpx;
+}
+
+.skeleton-fund-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.skeleton-fund-body {
+  display: flex;
+  justify-content: space-between;
+}
+
+.skeleton-metric {
+  width: 120rpx;
+  height: 48rpx;
+  border-radius: 8rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 37%,
+    rgba(255, 255, 255, 0.04) 63%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}

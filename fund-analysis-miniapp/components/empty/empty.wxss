@@ -1,0 +1,27 @@
+.empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 0;
+}
+
+.empty-icon {
+  font-size: 80rpx;
+  color: #555555;
+  margin-bottom: 24rpx;
+}
+
+.empty-text {
+  font-size: 28rpx;
+  color: #8b8b9e;
+  margin-bottom: 32rpx;
+}
+
+.empty-btn {
+  background-color: #4f8eff;
+  color: #ffffff;
+  border-radius: 12rpx;
+  padding: 16rpx 48rpx;
+  font-size: 28rpx;
+}

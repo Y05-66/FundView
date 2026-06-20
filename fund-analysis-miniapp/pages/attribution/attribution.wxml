@@ -1,0 +1,83 @@
+<view class="page theme-{{theme}}">
+
+  <!-- 基金名称 -->
+  <view class="fund-header" wx:if="{{fundName}}">
+    <text class="fund-name">{{fundName}}</text>
+    <text class="fund-code">{{code}}</text>
+  </view>
+
+  <!-- 周期选择 -->
+  <view class="period-tabs">
+    <view class="period-tab {{period === item.value ? 'active' : ''}}"
+      wx:for="{{periods}}" wx:key="value"
+      bindtap="switchPeriod" data-period="{{item.value}}">
+      {{item.label}}
+    </view>
+  </view>
+
+  <!-- 归因结果 -->
+  <block wx:if="{{attribution}}">
+
+    <!-- 超额收益总览 -->
+    <view class="card total-card">
+      <view class="total-label">总超额收益</view>
+      <view class="total-value {{attribution.totalExcessClass}}">{{attribution.totalExcessText}}</view>
+    </view>
+
+    <!-- 三因子卡片 -->
+    <view class="card">
+      <view class="section-title">Brinson 归因分解</view>
+      <view class="factor-grid">
+        <view class="factor-item">
+          <view class="factor-icon icon-allocation">📊</view>
+          <view class="factor-content">
+            <text class="factor-label">资产配置效应</text>
+            <text class="factor-value {{attribution.allocationEffectClass}}">{{attribution.allocationEffectText}}</text>
+            <text class="factor-desc">行业配置偏离带来的收益</text>
+          </view>
+        </view>
+        <view class="factor-item">
+          <view class="factor-icon icon-selection">🎯</view>
+          <view class="factor-content">
+            <text class="factor-label">选股效应</text>
+            <text class="factor-value {{attribution.selectionEffectClass}}">{{attribution.selectionEffectText}}</text>
+            <text class="factor-desc">个股选择带来的收益</text>
+          </view>
+        </view>
+        <view class="factor-item">
+          <view class="factor-icon icon-interaction">🔄</view>
+          <view class="factor-content">
+            <text class="factor-label">交互效应</text>
+            <text class="factor-value {{attribution.interactionEffectClass}}">{{attribution.interactionEffectText}}</text>
+            <text class="factor-desc">配置与选股的交叉影响</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 行业贡献列表 -->
+    <view class="card" wx:if="{{attribution.sectorContributions.length > 0}}">
+      <view class="section-title">行业贡献明细</view>
+      <view class="sector-list">
+        <view class="sector-header">
+          <text class="sector-col-name">行业</text>
+          <text class="sector-col-weight">权重</text>
+          <text class="sector-col-contrib">贡献</text>
+        </view>
+        <view class="sector-item" wx:for="{{attribution.sectorContributions}}" wx:key="sectorName">
+          <text class="sector-col-name">{{item.sectorName}}</text>
+          <text class="sector-col-weight">{{item.weightText}}</text>
+          <text class="sector-col-contrib {{item.contributionClass}}">{{item.contributionText}}</text>
+        </view>
+      </view>
+    </view>
+
+  </block>
+
+  <!-- 空状态 -->
+  <view class="card empty-card" wx:if="{{!loading && !attribution}}">
+    <text class="text-dim">暂无归因数据</text>
+  </view>
+
+  <loading wx:if="{{loading}}" />
+</view>

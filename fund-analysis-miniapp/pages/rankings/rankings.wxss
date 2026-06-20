@@ -1,0 +1,208 @@
+/* 浅色主题覆盖 */
+.theme-light {
+  --page-bg: #f5f6fa;
+  --card-bg: #ffffff;
+  --elevated-bg: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #666666;
+  --text-dim: #999999;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --input-bg: #f0f2f5;
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 120rpx;
+  background: var(--page-bg);
+  min-height: 100vh;
+}
+
+.quick-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+
+.quick-link {
+  background-color: rgba(79, 142, 255, 0.1);
+  border-radius: 12rpx;
+  padding: 16rpx 24rpx;
+  font-size: 26rpx;
+}
+
+.type-tabs {
+  white-space: nowrap;
+  margin-bottom: 16rpx;
+}
+
+.tab-item {
+  display: inline-block;
+  padding: 12rpx 24rpx;
+  font-size: 28rpx;
+  color: var(--text-secondary, #8b8b9e);
+  border-bottom: 4rpx solid transparent;
+  margin-right: 8rpx;
+}
+
+.tab-item.active {
+  color: #4f8eff;
+  border-bottom-color: #4f8eff;
+}
+
+.filter-row {
+  margin-bottom: 16rpx;
+}
+
+.filter-picker {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--input-bg, #141414);
+  border-radius: 8rpx;
+  padding: 12rpx 20rpx;
+  font-size: 26rpx;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.picker-arrow {
+  margin-left: 8rpx;
+  color: var(--text-dim, #555555);
+}
+
+.ranking-list {
+  margin-top: 16rpx;
+}
+
+.rank-item {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 16rpx;
+  border-bottom: 1rpx solid var(--border-color, rgba(200, 200, 220, 0.06));
+}
+
+.rank-num {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 12rpx;
+  background-color: var(--elevated-bg, #141414);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--text-secondary, #8b8b9e);
+  margin-right: 16rpx;
+}
+
+.rank-top {
+  background: linear-gradient(135deg, #f5222d, #fa8c16);
+  color: #ffffff;
+}
+
+.rank-info {
+  flex: 1;
+  overflow: hidden;
+}
+
+.rank-name {
+  font-size: 28rpx;
+  color: var(--text-primary, #e8e8f0);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rank-code {
+  font-size: 22rpx;
+  color: var(--text-dim, #555555);
+}
+
+.rank-metric {
+  text-align: right;
+  min-width: 120rpx;
+}
+
+.rank-metric .metric-value {
+  font-size: 28rpx;
+  font-weight: 600;
+  display: block;
+}
+
+.rank-metric .metric-label {
+  font-size: 20rpx;
+  color: var(--text-dim, #555555);
+}
+
+/* 市场关闭状态 */
+.market-closed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 40rpx;
+  gap: 24rpx;
+}
+
+.closed-icon {
+  font-size: 80rpx;
+}
+
+.closed-message {
+  font-size: 32rpx;
+  font-weight: 500;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.closed-hint {
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.load-more {
+  text-align: center;
+  padding: 24rpx;
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+/* 多周期涨幅 */
+.rank-meta {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-top: 4rpx;
+}
+
+.rank-type {
+  font-size: 18rpx;
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.1);
+  padding: 2rpx 8rpx;
+  border-radius: 4rpx;
+}
+
+.rank-returns {
+  display: flex;
+  gap: 12rpx;
+  margin-right: 16rpx;
+}
+
+.return-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 80rpx;
+}
+
+.return-label {
+  font-size: 18rpx;
+  color: var(--text-dim, #555555);
+}
+
+.return-value {
+  font-size: 22rpx;
+  font-weight: 600;
+  font-family: 'SF Mono', monospace;
+}

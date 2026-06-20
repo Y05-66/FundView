@@ -1,0 +1,396 @@
+package com.fundanalysis.common.util;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * 交易日判断工具类
+ *
+ * <p>用于判断中国A股市场的交易日、开盘时间、数据抓取时间窗口等。
+ * 该工具类是定时任务调度（{@code DataSchedulerService}）的核心依赖，
+ * 决定了系统在何时抓取估值数据、何时抓取实际净值。</p>
+ *
+ * <h3>交易日判断逻辑</h3>
+ * <ol>
+ *   <li>排除法定节假日（元旦、春节、清明、劳动节、端午、中秋、国庆）</li>
+ *   <li>检查调休工作日（周末补班日，股市跟随社会面开市）</li>
+ *   <li>排除普通周末（周六、周日）</li>
+ *   <li>剩余日期即为交易日</li>
+ * </ol>
+ *
+ * <h3>数据抓取时间窗口</h3>
+ * <ul>
+ *   <li><b>估值时间段（9:25-19:00）</b>：盘中估值数据，由持仓股票实时行情推算，is_estimate=1</li>
+ *   <li><b>实际涨幅时间段（19:00-22:00）</b>：基金公司公布的实际净值，is_estimate=0</li>
+ *   <li><b>非交易日</b>：不抓取数据，前端显示上一个交易日的实际涨幅</li>
+ * </ul>
+ *
+ * <h3>节假日数据维护说明</h3>
+ * <p>节假日数据需要每年更新一次。国务院办公厅通常在每年10-11月发布次年节假日安排。</p>
+ * <p><b>更新步骤：</b></p>
+ * <ol>
+ *   <li>访问国务院官网 <a href="https://www.gov.cn">www.gov.cn</a> 获取最新节假日安排</li>
+ *   <li>更新本类中的 {@code HOLIDAYS_YYYY} 集合（法定节假日）</li>
+ *   <li>更新本类中的 {@code SPECIAL_HOLIDAYS_YYYY} 集合（调休工作日）</li>
+ *   <li>同步更新配置文件 {@code trading-day-holidays.yml} 作为备份参考</li>
+ * </ol>
+ *
+ * @see com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter 数据源适配器
+ */
+@Slf4j
+@Component
+public class TradingDayUtil {
+
+    // ==================== 节假日数据定义 ====================
+
+    /** 2025年中国法定节假日（A股休市日） */
+    private static final Set<LocalDate> HOLIDAYS_2025 = new HashSet<>();
+
+    /**
+     * 2025年调休工作日（周末补班日）
+     * 这些日期虽然是周末，但社会面正常上班，股市也跟随开市
+     */
+    private static final Set<LocalDate> SPECIAL_HOLIDAYS_2025 = new HashSet<>();
+
+    /** 2026年中国法定节假日（A股休市日） */
+    private static final Set<LocalDate> HOLIDAYS_2026 = new HashSet<>();
+
+    /**
+     * 2026年调休工作日（周末补班日）
+     * 这些日期虽然是周末，但社会面正常上班，股市也跟随开市
+     */
+    private static final Set<LocalDate> SPECIAL_HOLIDAYS_2026 = new HashSet<>();
+
+    static {
+        // ==================== 2025年法定节假日 ====================
+        // 元旦：1天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 1, 1));
+        // 春节：1月28日-2月4日，共8天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 1, 28));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 1, 29));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 1, 30));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 1, 31));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 2, 1));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 2, 2));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 2, 3));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 2, 4));
+        // 清明节：4月4日-6日，共3天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 4, 4));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 4, 5));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 4, 6));
+        // 劳动节：5月1日-5日，共5天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 1));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 2));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 3));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 4));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 5));
+        // 端午节：5月31日-6月2日，共3天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 5, 31));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 6, 1));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 6, 2));
+        // 中秋节+国庆节：10月1日-8日，共8天
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 1));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 2));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 3));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 4));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 5));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 6));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 7));
+        HOLIDAYS_2025.add(LocalDate.of(2025, 10, 8));
+
+        // ==================== 2025年调休工作日（周末补班，股市跟随开市） ====================
+        // 春节调休
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 1, 26)); // 周日，春节前调休补班
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 2, 8));  // 周六，春节后调休补班
+        // 清明节调休
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 4, 7));  // 周一，清明节后调休补班
+        // 劳动节调休
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 4, 27)); // 周日，劳动节前调休补班
+        // 端午节调休
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 5, 25)); // 周日，端午节前调休补班
+        // 国庆节调休
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 9, 28)); // 周日，国庆节前调休补班
+        SPECIAL_HOLIDAYS_2025.add(LocalDate.of(2025, 10, 11)); // 周六，国庆节后调休补班
+
+        // ==================== 2026年法定节假日 ====================
+        // 元旦：1月1日-3日，共3天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 1, 1));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 1, 2));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 1, 3));
+        // 春节：2月17日-25日，共9天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 17));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 18));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 19));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 20));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 21));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 22));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 23));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 24));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 2, 25));
+        // 清明节：4月4日-6日，共3天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 4, 4));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 4, 5));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 4, 6));
+        // 劳动节：5月1日-5日，共5天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 5, 1));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 5, 2));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 5, 3));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 5, 4));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 5, 5));
+        // 端午节：6月19日-21日，共3天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 6, 19));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 6, 20));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 6, 21));
+        // 中秋节：9月25日-27日，共3天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 9, 25));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 9, 26));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 9, 27));
+        // 国庆节：10月1日-8日，共8天
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 1));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 2));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 3));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 4));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 5));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 6));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 7));
+        HOLIDAYS_2026.add(LocalDate.of(2026, 10, 8));
+
+        // ==================== 2026年调休工作日（周末补班，股市跟随开市） ====================
+        // 春节调休
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 2, 14)); // 周六，春节前调休补班
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 2, 28)); // 周六，春节后调休补班
+        // 清明节调休
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 4, 11)); // 周六，清明节后调休补班
+        // 劳动节调休
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 4, 26)); // 周日，劳动节前调休补班
+        // 端午节调休（2026年6月14日周日不补班，股市休市）
+        // 中秋节调休
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 9, 20)); // 周日，中秋节前调休补班
+        // 国庆节调休
+        SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 10, 10)); // 周六，国庆节后调休补班
+    }
+
+    /**
+     * 判断指定日期是否为A股交易日
+     *
+     * <p>交易日判断逻辑：</p>
+     * <ol>
+     *   <li>如果该日期是法定节假日，则不是交易日</li>
+     *   <li>如果该日期是调休工作日（周末补班日），则是交易日（股市跟随开市）</li>
+     *   <li>否则判断是否为普通工作日（周一至周五）</li>
+     * </ol>
+     *
+     * @param date 要判断的日期
+     * @return true 表示是交易日（股市开市），false 表示非交易日（股市休市）
+     */
+    public boolean isTradingDay(LocalDate date) {
+        // 第一步：排除法定节假日（无论周几都是休市）
+        if (isHoliday(date)) {
+            return false;
+        }
+
+        // 第二步：检查调休工作日（周末补班日，股市跟随社会面开市）
+        if (isSpecialWorkingDay(date)) {
+            return true;
+        }
+
+        // 第三步：判断是否为普通工作日（周一到周五）
+        DayOfWeek dayOfWeek = date.getDayOfWeek();
+        return dayOfWeek != DayOfWeek.SATURDAY && dayOfWeek != DayOfWeek.SUNDAY;
+    }
+
+    /**
+     * 判断指定日期是否为法定节假日
+     *
+     * <p>仅支持2025年和2026年的节假日数据，其他年份返回 false。
+     * 节假日数据来源：国务院办公厅每年发布的节假日安排通知。</p>
+     *
+     * @param date 要判断的日期
+     * @return true 表示是法定节假日（股市休市），false 表示不是
+     */
+    private boolean isHoliday(LocalDate date) {
+        if (date.getYear() == 2025) {
+            return HOLIDAYS_2025.contains(date);
+        } else if (date.getYear() == 2026) {
+            return HOLIDAYS_2026.contains(date);
+        }
+        return false;
+    }
+
+    /**
+     * 判断指定日期是否为调休工作日（周末补班日）
+     *
+     * <p>调休工作日是指为了凑长假而需要在周末上班的日子。
+     * 在这些日期上，A股市场跟随社会面正常开市交易。</p>
+     *
+     * @param date 要判断的日期
+     * @return true 表示是调休工作日（股市跟随开市），false 表示不是
+     */
+    private boolean isSpecialWorkingDay(LocalDate date) {
+        if (date.getYear() == 2025) {
+            return SPECIAL_HOLIDAYS_2025.contains(date);
+        } else if (date.getYear() == 2026) {
+            return SPECIAL_HOLIDAYS_2026.contains(date);
+        }
+        return false;
+    }
+
+    /**
+     * 获取指定日期的上一个交易日
+     *
+     * <p>从指定日期往前逐日查找，跳过所有非交易日（节假日、周末），
+     * 直到找到最近的一个交易日。用于获取前一交易日的净值数据。</p>
+     *
+     * @param date 参考日期
+     * @return 上一个交易日的日期
+     */
+    public LocalDate getPreviousTradingDay(LocalDate date) {
+        LocalDate prev = date.minusDays(1);
+        while (!isTradingDay(prev)) {
+            prev = prev.minusDays(1);
+        }
+        return prev;
+    }
+
+    /**
+     * 获取指定日期的下一个交易日
+     *
+     * <p>从指定日期往后逐日查找，跳过所有非交易日（节假日、周末），
+     * 直到找到最近的一个交易日。</p>
+     *
+     * @param date 参考日期
+     * @return 下一个交易日的日期
+     */
+    public LocalDate getNextTradingDay(LocalDate date) {
+        LocalDate next = date.plusDays(1);
+        while (!isTradingDay(next)) {
+            next = next.plusDays(1);
+        }
+        return next;
+    }
+
+    /**
+     * 判断当前时间是否在盘中估值抓取时间段（交易日 9:25-19:00）
+     *
+     * <p>在估值时间段内，系统每1分钟从东方财富抓取基金的盘中估值数据（is_estimate=1）。
+     * 估值数据是基于基金最新公布的持仓信息和实时股票行情推算的，仅供参考，
+     * 与最终公布的实际净值可能存在偏差。</p>
+     *
+     * <p>判断逻辑：必须同时满足两个条件：</p>
+     * <ol>
+     *   <li>当天是交易日</li>
+     *   <li>当前时间在 9:25 到 19:00 之间</li>
+     * </ol>
+     *
+     * @return true 表示当前处于估值时间段，应抓取估值数据
+     */
+    public boolean isEstimateTimeWindow() {
+        LocalDate today = LocalDate.now();
+        // 非交易日不抓取任何数据
+        if (!isTradingDay(today)) {
+            return false;
+        }
+        // 判断当前时间是否在 9:25-19:00 范围内
+        LocalTime now = LocalTime.now();
+        return now.isAfter(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(19, 0));
+    }
+
+    /**
+     * 判断当前时间是否在实际净值抓取时间段（交易日 19:00-22:00）
+     *
+     * <p>在实际净值时间段内，系统每30秒从东方财富抓取基金公司公布的实际净值（is_estimate=0）。
+     * 基金公司通常在交易日收盘后（19:00左右）陆续公布当日的实际单位净值。</p>
+     *
+     * <p>判断逻辑：必须同时满足两个条件：</p>
+     * <ol>
+     *   <li>当天是交易日</li>
+     *   <li>当前时间在 19:00 到 22:00 之间</li>
+     * </ol>
+     *
+     * @return true 表示当前处于实际净值抓取时间段
+     */
+    public boolean isActualNavTimeWindow() {
+        LocalDate today = LocalDate.now();
+        // 非交易日不抓取任何数据
+        if (!isTradingDay(today)) {
+            return false;
+        }
+        // 判断当前时间是否在 19:00-22:00 范围内
+        LocalTime now = LocalTime.now();
+        return now.isAfter(LocalTime.of(19, 0)) && now.isBefore(LocalTime.of(22, 0));
+    }
+
+    /**
+     * 判断当前是否为交易日开盘时间（交易日 9:25-15:00）
+     *
+     * <p>A股交易时间：上午 9:30-11:30，下午 13:00-15:00。
+     * 本方法使用 9:25 作为起始时间（包含集合竞价阶段），15:00 作为结束时间。</p>
+     *
+     * <p>可用于判断是否在交易时段内展示实时行情、触发交易相关操作等。</p>
+     *
+     * @return true 表示当前处于交易日开盘时间
+     */
+    public boolean isTradingHours() {
+        LocalDate today = LocalDate.now();
+        // 非交易日不处于开盘时间
+        if (!isTradingDay(today)) {
+            return false;
+        }
+        // 判断当前时间是否在 9:25-15:00 范围内
+        LocalTime now = LocalTime.now();
+        return now.isAfter(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(15, 0));
+    }
+
+    /**
+     * 检查指定年份的节假日数据是否已配置
+     *
+     * <p>用于系统启动时验证节假日数据完整性，避免因缺少数据导致交易日判断错误。</p>
+     *
+     * @param year 年份
+     * @return true 表示该年份的节假日数据已配置，false 表示未配置
+     */
+    public boolean isHolidayDataAvailable(int year) {
+        if (year == 2025) {
+            return !HOLIDAYS_2025.isEmpty();
+        } else if (year == 2026) {
+            return !HOLIDAYS_2026.isEmpty();
+        }
+        return false;
+    }
+
+    /**
+     * 获取指定年份已配置的节假日天数
+     *
+     * @param year 年份
+     * @return 节假日天数，如果该年份未配置则返回 0
+     */
+    public int getHolidayCount(int year) {
+        if (year == 2025) {
+            return HOLIDAYS_2025.size();
+        } else if (year == 2026) {
+            return HOLIDAYS_2026.size();
+        }
+        return 0;
+    }
+
+    /**
+     * 获取指定年份已配置的调休工作日天数
+     *
+     * @param year 年份
+     * @return 调休工作日天数，如果该年份未配置则返回 0
+     */
+    public int getSpecialWorkingDayCount(int year) {
+        if (year == 2025) {
+            return SPECIAL_HOLIDAYS_2025.size();
+        } else if (year == 2026) {
+            return SPECIAL_HOLIDAYS_2026.size();
+        }
+        return 0;
+    }
+}

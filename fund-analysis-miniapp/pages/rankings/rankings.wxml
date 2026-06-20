@@ -1,0 +1,81 @@
+<view class="page theme-{{theme}}">
+  <!-- Quick links -->
+  <view class="quick-links">
+    <view class="quick-link" bindtap="goDaily">
+      <text class="text-accent">今日涨幅榜</text>
+    </view>
+    <view class="quick-link" bindtap="goSector">
+      <text class="text-accent">板块排名</text>
+    </view>
+  </view>
+
+  <!-- Rank type tabs -->
+  <scroll-view scroll-x class="type-tabs">
+    <view class="tab-item {{rankType === item.value ? 'active' : ''}}"
+      wx:for="{{rankTypes}}" wx:key="value" bindtap="switchRankType" data-type="{{item.value}}">
+      {{item.label}}
+    </view>
+  </scroll-view>
+
+  <!-- Fund type filter -->
+  <view class="filter-row">
+    <picker mode="selector" range="{{fundTypeOptions}}" range-key="label"
+      value="{{fundTypeIndex}}" bindchange="onFundTypeChange">
+      <view class="filter-picker">
+        {{fundTypeOptions[fundTypeIndex].label}}
+        <text class="picker-arrow">></text>
+      </view>
+    </picker>
+  </view>
+
+  <!-- 热门排行的市场关闭提示 -->
+  <view class="market-closed" wx:if="{{rankType === 'hot' && !hotMarketAvailable}}">
+    <text class="closed-icon">🕐</text>
+    <text class="closed-message">{{hotMarketMessage}}</text>
+    <text class="closed-hint">实际涨幅数据每个交易日 19:00 后更新</text>
+  </view>
+
+  <!-- Rankings list -->
+  <view class="ranking-list" wx:if="{{rankType !== 'hot' || hotMarketAvailable}}">
+    <view class="rank-item" wx:for="{{rankList}}" wx:key="fundCode"
+      bindtap="goDetail" data-code="{{item.fundCode}}">
+      <view class="rank-num {{index < 3 ? 'rank-top' : ''}}">{{index + 1}}</view>
+      <view class="rank-info">
+        <text class="rank-name">{{item.fundName}}</text>
+        <view class="rank-meta">
+          <text class="rank-code">{{item.fundCode}}</text>
+          <text class="rank-type" wx:if="{{item.fundTypeName}}">{{item.fundTypeName}}</text>
+        </view>
+      </view>
+      <view class="rank-returns">
+        <view class="return-item" wx:if="{{item.return1wText}}">
+          <text class="return-label">1周</text>
+          <text class="return-value {{item.return1wClass}}">{{item.return1wText}}</text>
+        </view>
+        <view class="return-item" wx:if="{{item.return1mText}}">
+          <text class="return-label">1月</text>
+          <text class="return-value {{item.return1mClass}}">{{item.return1mText}}</text>
+        </view>
+        <view class="return-item" wx:if="{{item.return1yText}}">
+          <text class="return-label">1年</text>
+          <text class="return-value {{item.return1yClass}}">{{item.return1yText}}</text>
+        </view>
+      </view>
+      <view class="rank-metric">
+        <text class="metric-value {{metricClass}}">{{item.metricText}}</text>
+        <text class="metric-label">{{item.metricName}}</text>
+      </view>
+    </view>
+  </view>
+
+  <loading wx:if="{{loading}}" />
+  <empty wx:if="{{!loading && rankList.length === 0 && (rankType !== 'hot' || hotMarketAvailable)}}" text="暂无排行数据" />
+
+  <view class="load-more" wx:if="{{hasMore && !loading}}" bindtap="loadMore">
+    <text wx:if="{{loadingMore}}">加载中...</text>
+    <text wx:else>加载更多</text>
+  </view>
+
+  <!-- AI 小精灵 -->
+  <ai-float />
+</view>

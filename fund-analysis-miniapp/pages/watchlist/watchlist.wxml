@@ -1,0 +1,120 @@
+<view class="page theme-{{theme}}">
+  <!-- 未登录提示 -->
+  <view wx:if="{{!isLoggedIn}}" class="login-prompt">
+    <view class="prompt-icon">🔑</view>
+    <view class="prompt-text">登录后查看自选基金</view>
+    <button class="btn-primary" bindtap="goLogin">去登录</button>
+  </view>
+
+  <!-- 已登录内容 -->
+  <block wx:if="{{isLoggedIn}}">
+    <!-- 下拉刷新提示 -->
+    <view class="refresh-tip" wx:if="{{refreshing}}">
+      <loading text="刷新中..." />
+    </view>
+
+    <!-- 搜索添加区域 -->
+    <!-- 搜索框支持：1)输入时实时搜索建议 2)点击显示热门基金 3)点击搜索按钮显示完整结果 -->
+    <view class="search-section">
+      <view class="search-box">
+        <!-- 搜索输入框容器（relative 定位，用于下拉建议框定位） -->
+        <view class="search-input-wrapper">
+          <!-- 搜索输入框 -->
+          <!-- bindinput: 输入时触发实时搜索（300ms防抖） -->
+          <!-- bindconfirm: 点击键盘确认键触发搜索 -->
+          <!-- bindfocus: 获得焦点时显示热门基金 -->
+          <!-- bindblur: 失去焦点时延迟隐藏下拉框 -->
+          <input class="search-input" placeholder="输入基金代码或名称搜索" value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="handleSearch" bindfocus="onSearchFocus" bindblur="onSearchBlur" />
+
+          <!-- 搜索建议下拉列表 -->
+          <!-- 显示条件：showSuggestions=true 且有建议数据或搜索历史 -->
+          <view class="suggestions-dropdown" wx:if="{{showSuggestions && (suggestions.length > 0 || searchHistory.length > 0)}}">
+            <!-- 搜索历史（无输入时显示） -->
+            <view wx:if="{{!searchKeyword && searchHistory.length > 0}}" class="search-history">
+              <view class="history-header">
+                <text>搜索历史</text>
+                <text class="history-clear" bindtap="clearSearchHistory">清空</text>
+              </view>
+              <view
+                wx:for="{{searchHistory}}" wx:key="fundCode"
+                class="suggestion-item history-item"
+                bindtap="selectSuggestion" data-item="{{item}}">
+                <view class="suggestion-main">
+                  <text class="history-icon">🕐</text>
+                  <text class="suggestion-code">{{item.fundCode}}</text>
+                  <text class="suggestion-name">{{item.fundName}}</text>
+                </view>
+              </view>
+            </view>
+            <!-- 实时搜索建议 -->
+            <view wx:if="{{suggestions.length > 0}}">
+              <view class="suggestion-item" wx:for="{{suggestions}}" wx:key="fundCode" bindtap="selectSuggestion" data-item="{{item}}">
+                <view class="suggestion-main">
+                  <text class="suggestion-name">{{item.fundName}}</text>
+                  <text class="suggestion-code">{{item.fundCode}}</text>
+                </view>
+                <view class="suggestion-right">
+                  <text class="suggestion-type">{{item.fundTypeName}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 搜索按钮：点击显示完整搜索结果 -->
+        <view class="search-btn" bindtap="handleSearch">搜索</view>
+      </view>
+    </view>
+
+    <!-- 资产汇总 -->
+    <view class="summary-card" wx:if="{{fundList.length > 0}}">
+      <view class="summary-row">
+        <view class="summary-item">
+          <text class="summary-label">账户资产</text>
+          <text class="summary-value">¥{{totalCurrentValue}}</text>
+        </view>
+        <view class="summary-item">
+          <text class="summary-label">当日收益</text>
+          <text class="summary-value {{totalReturnClass}}">{{totalDailyReturn}} {{totalDailyReturnRate}}</text>
+        </view>
+      </view>
+      <view class="summary-date" wx:if="{{dailyReturnDate}}">{{dailyReturnDate}}</view>
+    </view>
+
+    <!-- 自选列表标题 -->
+    <view class="header flex-between">
+      <text class="section-title">自选基金 ({{fundList.length}})</text>
+      <view class="header-right">
+        <!-- 排序按钮：点击切换 默认↕ → 降序↓ → 升序↑ -->
+        <view class="sort-btn" bindtap="toggleSort">
+          <text class="sort-text">涨幅</text>
+          <text class="sort-icon {{sortOrder ? 'active' : ''}}">{{sortIcon}}</text>
+        </view>
+        <view class="refresh-btn" bindtap="manualRefresh">
+          <text class="text-accent">刷新估值</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 自选列表 -->
+    <view class="fund-list">
+      <view class="watchlist-item" wx:for="{{sortedFundList}}" wx:key="fundCode">
+        <fund-card fund="{{item}}" />
+        <view class="item-actions">
+          <view class="action-btn" bindtap="goDetail" data-code="{{item.fundCode}}">详情</view>
+          <view class="action-btn action-danger" bindtap="handleRemove" data-code="{{item.fundCode}}">删除</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 骨架屏加载 -->
+    <block wx:if="{{loading}}">
+      <skeleton type="fund-card" rows="{{3}}" />
+    </block>
+
+    <empty wx:if="{{!loading && fundList.length === 0}}" text="还没有自选基金" buttonText="去添加" bindaction="goFundList" />
+  </block>
+
+  <!-- AI 小精灵 -->
+  <ai-float />
+</view>

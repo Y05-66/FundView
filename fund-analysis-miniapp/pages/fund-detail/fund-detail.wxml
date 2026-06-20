@@ -1,0 +1,392 @@
+<view class="page theme-{{theme}}">
+  <!-- Header -->
+  <view class="fund-header" wx:if="{{fundInfo}}">
+    <view class="header-top">
+      <view class="fund-title">
+        <text class="fund-name">{{fundInfo.fundName}}</text>
+        <text class="fund-type tag tag-blue">{{fundInfo.fundTypeName}}</text>
+      </view>
+      <view class="header-right">
+        <view class="edit-amount-btn" wx:if="{{isWatchlisted}}" bindtap="editPurchaseAmount">修改持仓</view>
+        <view class="watchlist-btn {{isWatchlisted ? 'watchlisted' : ''}}" bindtap="toggleWatchlist">
+          {{isWatchlisted ? '已自选' : '+ 自选'}}
+        </view>
+      </view>
+    </view>
+    <text class="fund-code">{{fundInfo.fundCode}}</text>
+  </view>
+
+  <!-- Estimate banner -->
+  <estimate-banner estimate="{{estimate}}" />
+
+  <!--
+    基金基本信息卡片
+    包含核心信息高亮区、详细信息网格、健康评分三个部分
+  -->
+  <view class="card info-card" wx:if="{{fundInfo}}">
+    <!--
+      核心信息高亮区
+      以卡片形式展示基金代码、成立日期、净资产、总份额等关键数据
+    -->
+    <view class="info-highlight-row">
+      <view class="info-highlight-item">
+        <text class="highlight-label">基金代码</text>
+        <text class="highlight-value code">{{fundInfo.fundCode}}</text>
+      </view>
+      <view class="info-highlight-item">
+        <text class="highlight-label">成立日期</text>
+        <text class="highlight-value date">{{fundInfo.setupDate || '-'}}</text>
+      </view>
+      <view class="info-highlight-item">
+        <text class="highlight-label">净资产</text>
+        <text class="highlight-value asset">{{netAssetText}}</text>
+      </view>
+      <view class="info-highlight-item">
+        <text class="highlight-label">总份额</text>
+        <text class="highlight-value shares">{{totalSharesText}}</text>
+      </view>
+    </view>
+
+    <!-- 渐变分割线 -->
+    <view class="info-divider"></view>
+
+    <!--
+      详细信息网格
+      展示管理公司、托管银行、各项费率等详细信息
+      每项带图标，便于快速识别
+    -->
+    <view class="info-detail-grid">
+      <!-- 管理公司 -->
+      <view class="info-detail-item">
+        <view class="detail-icon icon-company">🏢</view>
+        <view class="detail-content">
+          <text class="detail-label">管理公司</text>
+          <text class="detail-value">{{fundInfo.managementCompany || '-'}}</text>
+        </view>
+      </view>
+
+      <!-- 托管银行 -->
+      <view class="info-detail-item">
+        <view class="detail-icon icon-bank">💳</view>
+        <view class="detail-content">
+          <text class="detail-label">托管银行</text>
+          <text class="detail-value">{{fundInfo.custodianBank || '-'}}</text>
+        </view>
+      </view>
+
+      <!-- 管理费率 -->
+      <view class="info-detail-item">
+        <view class="detail-icon icon-fee">🎫</view>
+        <view class="detail-content">
+          <text class="detail-label">管理费率</text>
+          <text class="detail-value fee">{{fundInfo.manageFeeRate || '-'}}%</text>
+        </view>
+      </view>
+
+      <!-- 托管费率 -->
+      <view class="info-detail-item">
+        <view class="detail-icon icon-fee">📄</view>
+        <view class="detail-content">
+          <text class="detail-label">托管费率</text>
+          <text class="detail-value fee">{{fundInfo.custodianFeeRate || '-'}}%</text>
+        </view>
+      </view>
+
+      <!-- 申购费率 -->
+      <view class="info-detail-item">
+        <view class="detail-icon icon-purchase">🛒</view>
+        <view class="detail-content">
+          <text class="detail-label">申购费率</text>
+          <text class="detail-value fee">{{fundInfo.purchaseFeeRate || '-'}}%</text>
+        </view>
+      </view>
+    </view>
+
+    <!--
+      健康评分区域
+      使用渐变背景，点击可跳转到健康度评分详情页
+    -->
+    <view class="score-section" wx:if="{{healthScore}}" bindtap="goHealthScore">
+      <score-ring score="{{healthScore.totalScore}}" grade="{{healthScore.grade}}" size="{{160}}" />
+      <view class="score-info">
+        <text class="score-label">健康评分</text>
+        <text class="score-grade">{{healthScore.grade}}</text>
+        <text class="score-desc">{{healthScore.gradeDesc}}</text>
+        <text class="text-accent">查看详情 ></text>
+      </view>
+    </view>
+  </view>
+
+  <!--
+    持仓管理卡片
+    包含：持仓信息、操作按钮、待确认买入、定投计划
+    只有已自选的基金才显示此卡片
+  -->
+  <view class="card holding-manage-card" wx:if="{{isWatchlisted}}">
+    <view class="holding-manage-header">
+      <text class="holding-manage-title">💰 持仓管理</text>
+      <text class="holding-status {{holdingStatusClass}}" wx:if="{{holdingStatus}}">{{holdingStatusText}}</text>
+    </view>
+
+    <!--
+      当前持仓信息
+      显示持仓金额、买入净值、当前市值、持仓盈亏
+      当前市值 = 买入金额 × (当前净值 / 买入净值)
+    -->
+    <view class="holding-info-row">
+      <view class="holding-info-item">
+        <text class="holding-info-label">持仓金额</text>
+        <text class="holding-info-value">{{currentHoldingAmount}}</text>
+      </view>
+      <view class="holding-info-item">
+        <text class="holding-info-label">买入净值</text>
+        <text class="holding-info-value">{{currentHoldingNav}}</text>
+      </view>
+      <view class="holding-info-item">
+        <text class="holding-info-label">当前市值</text>
+        <text class="holding-info-value {{profitClass}}">{{currentMarketValue}}</text>
+      </view>
+      <view class="holding-info-item">
+        <text class="holding-info-label">持仓盈亏</text>
+        <text class="holding-info-value {{profitClass}}">{{holdingProfit}}</text>
+      </view>
+    </view>
+
+    <!--
+      操作按钮
+      - 修改持仓：直接生效，立即计入账户资产
+      - 买入：需要等待确认（15:00前/后规则不同）
+      - 定投：设置自动定投计划
+    -->
+    <view class="holding-actions">
+      <view class="action-btn primary" bindtap="showModifyHoldingDialog">修改持仓</view>
+      <view class="action-btn success" bindtap="showBuyDialog">买入</view>
+      <view class="action-btn purple" bindtap="showAutoInvestDialog">定投</view>
+      <view class="action-btn accent" bindtap="goDcaCalculator">定投计算器</view>
+    </view>
+
+    <!--
+      待确认买入列表
+      买入后需要等待确认，确认前可以撤销
+      15:00前买入 → 下个交易日确认
+      15:00后买入 → 下下个交易日确认
+    -->
+    <view class="pending-section" wx:if="{{pendingPurchases.length > 0}}">
+      <view class="pending-header">
+        <text class="pending-title">待确认买入</text>
+        <text class="pending-count">{{pendingPurchases.length}} 笔</text>
+      </view>
+      <view class="pending-list">
+        <view class="pending-item" wx:for="{{pendingPurchases}}" wx:key="id">
+          <view class="pending-info">
+            <text class="pending-amount">¥{{item.purchaseAmountText}}</text>
+            <text class="pending-date">{{item.confirmDate}} 确认</text>
+          </view>
+          <view class="pending-cancel" bindtap="handleCancelPurchase" data-id="{{item.id}}">撤销</view>
+        </view>
+      </view>
+    </view>
+
+    <!--
+      定投计划
+      显示定投状态（运行中/已暂停）、金额、频率
+      支持暂停/恢复和删除操作
+    -->
+    <view class="auto-invest-section" wx:if="{{autoInvestInfo}}">
+      <view class="auto-invest-header">
+        <text class="auto-invest-title">定投计划</text>
+        <text class="auto-invest-status {{autoInvestInfo.enabled ? 'status-running' : 'status-paused'}}">
+          {{autoInvestInfo.enabled ? '运行中' : '已暂停'}}
+        </text>
+      </view>
+      <view class="auto-invest-content">
+        <view class="auto-invest-info-row">
+          <view class="auto-invest-item">
+            <text class="auto-invest-label">定投金额</text>
+            <text class="auto-invest-value">¥{{autoInvestInfo.amountText}}</text>
+          </view>
+          <view class="auto-invest-item">
+            <text class="auto-invest-label">定投频率</text>
+            <text class="auto-invest-value">{{autoInvestInfo.frequencyText}}</text>
+          </view>
+        </view>
+        <view class="auto-invest-actions">
+          <view class="invest-action-btn" bindtap="toggleAutoInvestStatus">
+            {{autoInvestInfo.enabled ? '暂停' : '恢复'}}
+          </view>
+          <view class="invest-action-btn danger" bindtap="cancelAutoInvestPlan">删除计划</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- NAV chart placeholder -->
+  <view class="card chart-card">
+    <view class="section-title">净值走势</view>
+    <view class="period-tabs">
+      <view class="period-tab {{navPeriod === item.value ? 'active' : ''}}"
+        wx:for="{{periods}}" wx:key="value" bindtap="switchNavPeriod" data-period="{{item.value}}">
+        {{item.label}}
+      </view>
+    </view>
+    <view class="chart-wrap" wx:if="{{navData.length > 0}}">
+      <ec-canvas id="navChart" canvas-id="navChart" ec="{{ecNav}}"></ec-canvas>
+    </view>
+    <view class="chart-placeholder" wx:else>
+      <loading wx:if="{{navLoading}}" text="加载净值数据..." />
+      <text wx:else class="text-dim">暂无净值数据</text>
+    </view>
+  </view>
+
+  <!-- Daily returns -->
+  <view class="card">
+    <view class="section-title">每日收益</view>
+    <view class="period-tabs">
+      <view class="period-tab {{dailyPeriod === item.value ? 'active' : ''}}"
+        wx:for="{{periods}}" wx:key="value" bindtap="switchDailyPeriod" data-period="{{item.value}}">
+        {{item.label}}
+      </view>
+    </view>
+    <view class="daily-list" wx:if="{{dailyReturns.length > 0}}">
+      <view class="daily-item" wx:for="{{dailyReturns}}" wx:key="navDate">
+        <text class="daily-date">{{item.navDate}}</text>
+        <text class="daily-nav">{{item.unitNav}}</text>
+        <text class="daily-cum">{{item.cumulativeNav}}</text>
+        <text class="daily-return {{item.returnClass}}">{{item.returnText}}</text>
+      </view>
+    </view>
+    <loading wx:if="{{dailyLoading}}" />
+  </view>
+
+  <!-- Performance metrics -->
+  <view class="card" wx:if="{{performance}}">
+    <view class="section-title">业绩指标</view>
+    <metric-row wx:for="{{performanceItems}}" wx:key="key"
+      label="{{item.label}}" value="{{item.value}}" colorClass="{{item.colorClass}}" />
+  </view>
+
+  <!-- Risk metrics -->
+  <view class="card" wx:if="{{riskMetrics}}">
+    <view class="section-title">风险指标</view>
+    <metric-row wx:for="{{riskItems}}" wx:key="key"
+      label="{{item.label}}" value="{{item.value}}" colorClass="{{item.colorClass}}" />
+  </view>
+
+  <!-- Holdings -->
+  <view class="card">
+    <view class="section-title flex-between">
+      <text>重仓持股 (Top 20)</text>
+      <view class="text-accent" bindtap="refreshHoldings" wx:if="{{holdings.length > 0}}">刷新</view>
+    </view>
+    <view class="holdings-list" wx:if="{{holdings.length > 0}}">
+      <view class="holding-item rank-border-{{index < 3 ? index + 1 : 0}}" wx:for="{{holdings}}" wx:key="stockCode">
+        <view class="h-row1">
+          <text class="h-rank">{{index + 1}}</text>
+          <image wx:if="{{!item.logoFailed}}" class="h-logo" src="{{item.logoUrl}}" mode="aspectFit" binderror="onLogoError" data-index="{{index}}" data-name="{{item.stockName}}"></image>
+          <view wx:else class="h-logo-fallback">{{item.logoChar}}</view>
+          <text class="h-name">{{item.stockName}}</text>
+          <text class="h-code">{{item.stockCode}}</text>
+          <view class="h-ratio-tag">{{item.ratioText}}</view>
+        </view>
+        <view class="h-row2">
+          <view class="h-price-box">
+            <text class="h-label">现价</text>
+            <text class="h-value">{{item.price || '-'}}</text>
+          </view>
+          <view class="h-change-box">
+            <text class="h-label">涨跌</text>
+            <text class="h-value {{item.changeClass}}">{{item.changeText}}</text>
+          </view>
+          <view class="h-bar-box">
+            <view class="h-bar-track">
+              <view class="h-bar-fill" style="width: {{item.ratioPercent}}%"></view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+    <loading wx:if="{{holdingsLoading}}" text="加载持仓数据..." />
+    <view wx:if="{{!holdingsLoading && holdings.length === 0}}" class="empty-holdings">
+      <text class="text-dim">暂无持仓数据</text>
+      <view class="btn-outline" style="margin-top: 16rpx;" bindtap="collectHoldings">获取持仓数据</view>
+    </view>
+  </view>
+
+  <!-- 基金经理信息 -->
+  <view class="card" wx:if="{{managers && managers.length > 0}}">
+    <view class="section-title">基金经理</view>
+    <view class="manager-list">
+      <view class="manager-item" wx:for="{{managers}}" wx:key="managerId">
+        <view class="manager-avatar">👤</view>
+        <view class="manager-info">
+          <view class="manager-name-row">
+            <text class="manager-name">{{item.managerName}}</text>
+            <text class="manager-exp" wx:if="{{item.workYears}}">{{item.workYears}}年经验</text>
+          </view>
+          <view class="manager-meta">
+            <text class="manager-company" wx:if="{{item.company}}">{{item.company}}</text>
+            <text class="manager-scale" wx:if="{{item.totalScale}}">管理规模 {{item.totalScale}}亿</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 持仓分布 -->
+  <view class="card" wx:if="{{holdings.length > 0}}">
+    <view class="section-title">持仓分布 (Top 10)</view>
+    <view class="allocation-chart-wrap">
+      <ec-canvas id="allocationChart" canvas-id="allocationChart" ec="{{ecAllocation}}"></ec-canvas>
+    </view>
+    <view class="allocation-legend">
+      <view class="legend-item" wx:for="{{topHoldings}}" wx:key="stockCode">
+        <view class="legend-dot" style="background-color: {{item.color}}"></view>
+        <text class="legend-name">{{item.stockName}}</text>
+        <text class="legend-value">{{item.ratioText}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 回撤走势图 -->
+  <view class="card chart-card">
+    <view class="section-title">回撤走势</view>
+    <view class="period-tabs">
+      <view class="period-tab {{drawdownPeriod === item.value ? 'active' : ''}}"
+        wx:for="{{drawdownPeriods}}" wx:key="value" bindtap="switchDrawdownPeriod" data-period="{{item.value}}">
+        {{item.label}}
+      </view>
+    </view>
+    <view class="chart-wrap" wx:if="{{drawdownData.length > 0}}">
+      <ec-canvas id="drawdownChart" canvas-id="drawdownChart" ec="{{ecDrawdown}}"></ec-canvas>
+    </view>
+    <view class="chart-placeholder" wx:else>
+      <loading wx:if="{{drawdownLoading}}" text="加载回撤数据..." />
+      <text wx:else class="text-dim">暂无回撤数据</text>
+    </view>
+  </view>
+
+  <!-- 快捷入口 -->
+  <view class="card quick-entry-card" wx:if="{{fundInfo}}">
+    <view class="section-title">更多分析</view>
+    <view class="quick-entry-grid">
+      <view class="quick-entry-item" bindtap="goDiagnosis">
+        <text class="entry-icon">📋</text>
+        <text class="entry-label">基金诊断</text>
+      </view>
+      <view class="quick-entry-item" bindtap="goStyleDrift">
+        <text class="entry-icon">🔄</text>
+        <text class="entry-label">风格漂移</text>
+      </view>
+      <view class="quick-entry-item" bindtap="goAttribution">
+        <text class="entry-icon">📊</text>
+        <text class="entry-label">业绩归因</text>
+      </view>
+      <view class="quick-entry-item" bindtap="goPenetration">
+        <text class="entry-icon">🔍</text>
+        <text class="entry-label">持仓穿透</text>
+      </view>
+    </view>
+  </view>
+
+  <loading wx:if="{{loading && !fundInfo}}" />
+</view>

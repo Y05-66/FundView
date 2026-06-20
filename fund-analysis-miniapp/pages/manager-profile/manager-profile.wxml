@@ -1,0 +1,83 @@
+<view class="page theme-{{theme}}">
+
+  <!-- 基金经理信息卡片 -->
+  <view class="card info-card" wx:if="{{managerInfo}}">
+    <view class="manager-header">
+      <view class="manager-avatar">👤</view>
+      <view class="manager-title">
+        <text class="manager-name">{{managerInfo.managerName}}</text>
+        <text class="manager-company" wx:if="{{managerInfo.company}}">{{managerInfo.company}}</text>
+      </view>
+    </view>
+
+    <view class="info-divider"></view>
+
+    <!-- 详细信息网格 -->
+    <view class="info-grid">
+      <view class="info-item">
+        <text class="info-label">任职年限</text>
+        <text class="info-value tenure">{{managerInfo.tenureText}}</text>
+      </view>
+      <view class="info-item">
+        <text class="info-label">学历</text>
+        <text class="info-value">{{managerInfo.education || '-'}}</text>
+      </view>
+      <view class="info-item">
+        <text class="info-label">管理规模</text>
+        <text class="info-value scale">{{managerInfo.totalScaleText}}</text>
+      </view>
+      <view class="info-item">
+        <text class="info-label">管理基金数</text>
+        <text class="info-value count">{{managerInfo.fundCount || '-'}}</text>
+      </view>
+    </view>
+
+    <view class="info-divider"></view>
+
+    <!-- 关键业绩指标 -->
+    <view class="metrics-title">关键业绩</view>
+    <view class="metrics-grid">
+      <view class="metric-item">
+        <text class="metric-label">年化收益</text>
+        <text class="metric-value {{managerInfo.annualizedReturn > 0 ? 'text-rise' : 'text-fall'}}">
+          {{managerInfo.annualizedReturn != null ? managerInfo.annualizedReturn : '-'}}%
+        </text>
+      </view>
+      <view class="metric-item">
+        <text class="metric-label">超额收益</text>
+        <text class="metric-value {{managerInfo.excessReturn > 0 ? 'text-rise' : 'text-fall'}}">
+          {{managerInfo.excessReturn != null ? managerInfo.excessReturn : '-'}}%
+        </text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 管理基金列表 -->
+  <view class="card" wx:if="{{fundList.length > 0}}">
+    <view class="section-title">管理基金</view>
+    <view class="fund-list">
+      <view class="fund-item" wx:for="{{fundList}}" wx:key="fundCode"
+        bindtap="goFundDetail" data-code="{{item.fundCode}}">
+        <view class="fund-row1">
+          <text class="fund-name">{{item.fundName}}</text>
+          <text class="fund-type tag">{{item.fundTypeName}}</text>
+        </view>
+        <view class="fund-row2">
+          <text class="fund-code">{{item.fundCode}}</text>
+          <text class="fund-scale">规模 {{item.scaleText}}</text>
+          <view class="fund-return-wrap">
+            <text class="fund-return-label">近1年</text>
+            <text class="fund-return {{item.returnClass}}">{{item.returnText}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <view class="card empty-card" wx:if="{{!loading && !managerInfo}}">
+    <text class="text-dim">暂无基金经理数据</text>
+  </view>
+
+  <loading wx:if="{{loading && !managerInfo}}" />
+</view>

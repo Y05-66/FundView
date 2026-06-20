@@ -1,0 +1,120 @@
+<view class="page theme-{{theme}}">
+  <loading wx:if="{{loading}}" />
+
+  <view wx:if="{{!loading && code}}">
+    <!-- 基金名称 -->
+    <view class="card" wx:if="{{fundName}}">
+      <view class="fund-header">
+        <text class="fund-name">{{fundName}}</text>
+        <text class="fund-code">{{code}}</text>
+      </view>
+    </view>
+
+    <!-- 风格箱 (3x3 网格) -->
+    <view class="card">
+      <view class="section-title">
+        <text>风格箱</text>
+        <text class="style-tag" wx:if="{{currentStyle}}">{{currentStyle}}</text>
+      </view>
+      <view class="style-box">
+        <!-- 列标题 -->
+        <view class="style-box-header">
+          <view class="style-corner"></view>
+          <view class="style-col-label">价值</view>
+          <view class="style-col-label">平衡</view>
+          <view class="style-col-label">成长</view>
+        </view>
+        <!-- 数据行 -->
+        <view class="style-row" wx:for="{{styleRows}}" wx:key="label" wx:for-item="row">
+          <view class="style-row-label">{{row.label}}</view>
+          <view class="style-cell {{cell.active ? 'active' : ''}}" wx:for="{{row.cells}}" wx:key="label" wx:for-item="cell">
+            <view class="active-dot" wx:if="{{cell.active}}"></view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 漂移指数 -->
+    <view class="card">
+      <view class="section-title">漂移指数</view>
+      <view class="drift-index-wrap">
+        <view class="drift-index-value" style="color: {{driftColor}};">
+          {{driftIndexText}}
+        </view>
+        <view class="drift-level" style="color: {{driftColor}};">{{driftLevelText}}</view>
+        <view class="drift-bar">
+          <view class="drift-bar-fill" style="width: {{driftIndex * 100}}%; background-color: {{driftColor}};"></view>
+        </view>
+        <view class="drift-legend">
+          <view class="legend-item">
+            <view class="legend-dot" style="background: #52c41a;"></view>
+            <text>稳定 (&lt;0.3)</text>
+          </view>
+          <view class="legend-item">
+            <view class="legend-dot" style="background: #faad14;"></view>
+            <text>轻度 (0.3-0.6)</text>
+          </view>
+          <view class="legend-item">
+            <view class="legend-dot" style="background: #f5222d;"></view>
+            <text>显著 (&gt;0.6)</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 检测按钮 -->
+    <view class="card">
+      <button class="btn-primary" bindtap="detectDrift" loading="{{detecting}}" disabled="{{detecting}}">
+        检测漂移
+      </button>
+    </view>
+
+    <!-- 分析结论 -->
+    <view class="card" wx:if="{{latestDrift}}">
+      <view class="section-title">分析结论</view>
+      <view class="analysis-list">
+        <view class="analysis-item">
+          <text class="analysis-label">当前风格</text>
+          <text class="analysis-value">{{latestDrift.styleAfter || latestDrift.styleBefore || '-'}}</text>
+        </view>
+        <view class="analysis-item">
+          <text class="analysis-label">漂移程度</text>
+          <text class="analysis-value" style="color: {{driftColor}};">{{driftLevelText}}</text>
+        </view>
+        <view class="analysis-item">
+          <text class="analysis-label">最近漂移方向</text>
+          <text class="analysis-value">{{latestDrift.driftDirection || '无'}}</text>
+        </view>
+      </view>
+      <view class="analysis-summary" wx:if="{{analysisSummary}}">
+        <text>{{analysisSummary}}</text>
+      </view>
+    </view>
+
+    <!-- 漂移历史 -->
+    <view class="card" wx:if="{{driftHistory.length > 0}}">
+      <view class="section-title">漂移历史记录</view>
+      <view class="history-list">
+        <view class="history-header">
+          <text class="history-col col-date">日期</text>
+          <text class="history-col col-index">漂移指数</text>
+          <text class="history-col col-before">漂移前</text>
+          <text class="history-col col-after">漂移后</text>
+          <text class="history-col col-direction">方向</text>
+        </view>
+        <view class="history-item" wx:for="{{driftHistory}}" wx:key="detectDate">
+          <text class="history-col col-date">{{item.detectDate}}</text>
+          <text class="history-col col-index {{item.driftLevelClass}}">
+            {{item.driftIndexText}}
+          </text>
+          <text class="history-col col-before">{{item.styleBefore || '-'}}</text>
+          <text class="history-col col-after">{{item.styleAfter || '-'}}</text>
+          <text class="history-col col-direction">{{item.driftDirection || '-'}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 空状态 -->
+    <empty wx:if="{{!loading && driftHistory.length === 0}}" text="暂无风格漂移数据，点击上方按钮检测" />
+  </view>
+</view>

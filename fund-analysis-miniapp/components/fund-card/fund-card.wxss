@@ -1,0 +1,116 @@
+.fund-card {
+  background-color: var(--card-bg, rgba(13, 13, 13, 0.7));
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 12rpx;
+}
+
+.fund-header {
+  margin-bottom: 12rpx;
+}
+
+.fund-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+}
+
+.fund-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.fund-code {
+  font-size: 24rpx;
+  color: var(--text-dim, #555555);
+  margin-top: 4rpx;
+}
+
+.fund-tags {
+  margin-bottom: 12rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.fund-body {
+  display: flex;
+  justify-content: space-between;
+}
+
+.fund-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 120rpx;
+}
+
+.metric-label {
+  font-size: 22rpx;
+  color: var(--text-dim, #555555);
+  margin-bottom: 4rpx;
+}
+
+.metric-value-row {
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.metric-value {
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}
+
+/* 估值标记：盘中显示"估" */
+.estimate-badge {
+  font-size: 18rpx;
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.15);
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+}
+
+/* 日期标记：美股基金因时差显示实际数据日期（如"6/16"） */
+.date-badge {
+  font-size: 18rpx;
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.15);
+  padding: 2rpx 8rpx;
+  border-radius: 6rpx;
+  width: auto;
+}
+
+/* 定投标识 */
+.auto-invest-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(135deg, #a855f7, #ec4899);
+  color: #fff;
+  font-size: 18rpx;
+  font-weight: 700;
+  flex-shrink: 0;
+}

@@ -1,0 +1,87 @@
+<view class="page theme-{{theme}}">
+  <loading wx:if="{{loading}}" />
+
+  <view wx:if="{{!loading}}">
+    <!-- 温度仪表盘 -->
+    <view class="card gauge-card">
+      <view class="gauge-wrap">
+        <view class="gauge-bg">
+          <view class="gauge-fill" style="background: conic-gradient(from 180deg, #52c41a 0deg, #73d13d 54deg, #faad14 108deg, #fa8c16 162deg, #f5222d 216deg, transparent 216deg);"></view>
+          <view class="gauge-mask"></view>
+          <view class="gauge-needle" style="transform: rotate({{temperature * 1.8 - 90}}deg);"></view>
+        </view>
+        <view class="gauge-center">
+          <text class="gauge-temp">{{temperature}}</text>
+          <text class="gauge-label">市场温度</text>
+        </view>
+      </view>
+      <view class="sentiment-badge" style="background: {{gaugeColor}}20; color: {{gaugeColor}}; border: 1rpx solid {{gaugeColor}}40;">
+        {{sentiment}}
+      </view>
+    </view>
+
+    <!-- 核心指标 -->
+    <view class="card">
+      <view class="section-title">核心指标</view>
+      <view class="indicator-list">
+        <view class="indicator-item" wx:for="{{indicators}}" wx:key="name">
+          <view class="ind-left">
+            <text class="ind-name">{{item.name}}</text>
+            <text class="ind-desc">{{item.desc}}</text>
+          </view>
+          <view class="ind-right">
+            <text class="ind-value {{item.level === 'high' ? 'text-rise' : item.level === 'low' ? 'text-fall' : ''}}">{{item.value}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 建议仓位 -->
+    <view class="card">
+      <view class="section-title">建议仓位</view>
+      <view class="position-box">
+        <text class="position-text">{{suggestedPosition}}</text>
+      </view>
+    </view>
+
+    <!-- 市场描述 -->
+    <view class="card">
+      <view class="section-title">市场概况</view>
+      <view class="desc-box">
+        <text class="desc-text">{{description}}</text>
+      </view>
+    </view>
+
+    <!-- 温度刻度说明 -->
+    <view class="card">
+      <view class="section-title">温度区间</view>
+      <view class="legend-list">
+        <view class="legend-item">
+          <view class="legend-dot" style="background: #52c41a;"></view>
+          <text class="legend-label">0-20 极度恐惧</text>
+          <text class="legend-tip">适合大胆买入</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot" style="background: #73d13d;"></view>
+          <text class="legend-label">21-40 恐惧</text>
+          <text class="legend-tip">适合逐步加仓</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot" style="background: #faad14;"></view>
+          <text class="legend-label">41-60 中性</text>
+          <text class="legend-tip">持有观望</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot" style="background: #fa8c16;"></view>
+          <text class="legend-label">61-80 贪婪</text>
+          <text class="legend-tip">谨慎加仓</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot" style="background: #f5222d;"></view>
+          <text class="legend-label">81-100 极度贪婪</text>
+          <text class="legend-tip">考虑减仓</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

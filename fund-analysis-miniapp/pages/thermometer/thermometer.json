@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "市场温度计",
+  "usingComponents": {
+    "loading": "../../components/loading/loading"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "基金列表",
+  "usingComponents": {
+    "fund-card": "../../components/fund-card/fund-card",
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty",
+    "market-panel": "../../components/market-panel/market-panel",
+    "ai-float": "../../components/ai-float/ai-float"
+  }
+}

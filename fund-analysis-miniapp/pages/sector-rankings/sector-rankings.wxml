@@ -1,0 +1,55 @@
+<view class="page theme-{{theme}}">
+  <view class="header flex-between">
+    <view class="title-row">
+      <text class="section-title">板块排名</text>
+      <text class="live-tag" wx:if="{{autoRefresh}}">LIVE</text>
+    </view>
+    <view class="controls">
+      <view class="type-toggle">
+        <view class="type-btn {{sectorType === 'concept' ? 'active' : ''}}" bindtap="setTypeConcept">概念</view>
+        <view class="type-btn {{sectorType === 'industry' ? 'active' : ''}}" bindtap="setTypeIndustry">行业</view>
+      </view>
+      <view class="refresh-btn" bindtap="refresh">刷新</view>
+    </view>
+  </view>
+
+  <!-- Hot sectors -->
+  <view class="hot-section" wx:if="{{hotSectors.length > 0}}">
+    <text class="sub-title">热门板块</text>
+    <scroll-view scroll-x class="hot-scroll">
+      <sector-card wx:for="{{hotSectors}}" wx:key="name"
+        rank="{{index + 1}}" name="{{item.name}}" changePct="{{item.changePct}}" />
+    </scroll-view>
+  </view>
+
+  <!-- Full table -->
+  <view class="sector-table">
+    <view class="table-header">
+      <text class="col-rank">#</text>
+      <text class="col-name">板块</text>
+      <text class="col-price">最新价</text>
+      <!-- 涨跌幅排序按钮：点击切换 降序↓ ↔ 升序↑ -->
+      <view class="col-change-sort" bindtap="toggleSort">
+        <text class="col-change">涨跌幅</text>
+        <text class="sort-icon {{sortOrder ? 'active' : ''}}">{{sortIcon}}</text>
+      </view>
+      <text class="col-bar">涨跌</text>
+    </view>
+    <view class="table-row" wx:for="{{sectors}}" wx:key="name">
+      <text class="col-rank">{{index + 1}}</text>
+      <view class="col-name-wrap">
+        <text class="col-name-text">{{item.name}}</text>
+        <text class="hot-dot" wx:if="{{item.isHot}}">热</text>
+      </view>
+      <text class="col-price">{{item.price}}</text>
+      <text class="col-change {{item.changeClass}}">{{item.changeText}}</text>
+      <view class="col-bar-wrap">
+        <view class="col-bar-bg">
+          <view class="col-bar-fill {{item.barClass}}" style="width: {{item.barWidth}}%"></view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <loading wx:if="{{loading}}" />
+</view>

@@ -1,0 +1,903 @@
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 40rpx;
+}
+
+.fund-header {
+  margin-bottom: 16rpx;
+}
+
+.header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.fund-title {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 1;
+}
+
+.fund-name {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+}
+
+.fund-code {
+  font-size: 24rpx;
+  color: #555555;
+  margin-top: 4rpx;
+}
+
+.watchlist-btn {
+  font-size: 26rpx;
+  color: #4f8eff;
+  border: 1rpx solid #4f8eff;
+  border-radius: 8rpx;
+  padding: 8rpx 24rpx;
+  white-space: nowrap;
+}
+
+.watchlist-btn.watchlisted {
+  color: #8b8b9e;
+  border-color: #555555;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.edit-amount-btn {
+  font-size: 26rpx;
+  color: #8b8b9e;
+  border: 1rpx solid #555555;
+  border-radius: 8rpx;
+  padding: 8rpx 24rpx;
+  white-space: nowrap;
+}
+
+.edit-amount-btn:active {
+  color: #4f8eff;
+  border-color: #4f8eff;
+}
+
+/**
+ * 核心信息高亮区样式
+ * 以 2x2 网格布局展示基金代码、成立日期、净资产、总份额
+ * 不同数据类型使用不同颜色区分
+ */
+.info-highlight-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+}
+
+.info-highlight-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 20rpx 24rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.highlight-label {
+  font-size: 20rpx;
+  color: #8b8b9e;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 1rpx;
+}
+
+.highlight-value {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+/* 基金代码 - 蓝色 */
+.highlight-value.code {
+  color: #4f8eff;
+}
+
+/* 成立日期 - 默认白色 */
+.highlight-value.date {
+  color: #e8e8f0;
+}
+
+/* 净资产 - 绿色 */
+.highlight-value.asset {
+  color: #22c55e;
+}
+
+/* 总份额 - 橙色 */
+.highlight-value.shares {
+  color: #f59e0b;
+}
+
+/**
+ * 渐变分割线
+ * 用于分隔核心信息区和详细信息区
+ */
+.info-divider {
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  margin: 24rpx 0;
+}
+
+/**
+ * 详细信息网格样式
+ * 纵向排列，每行显示一个信息项（图标 + 标签 + 值）
+ */
+.info-detail-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.info-detail-item {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 20rpx 24rpx;
+  background: rgba(255, 255, 255, 0.01);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.03);
+}
+
+/* 图标容器 */
+.detail-icon {
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 12rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  flex-shrink: 0;
+}
+
+/* 管理公司图标 - 蓝色背景 */
+.icon-company {
+  background: rgba(79, 142, 255, 0.12);
+}
+
+/* 托管银行图标 - 绿色背景 */
+.icon-bank {
+  background: rgba(34, 197, 94, 0.12);
+}
+
+/* 费率图标 - 橙色背景 */
+.icon-fee {
+  background: rgba(245, 158, 11, 0.12);
+}
+
+/* 申购费率图标 - 紫色背景 */
+.icon-purchase {
+  background: rgba(168, 85, 247, 0.12);
+}
+
+/* 信息内容区 */
+.detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-label {
+  font-size: 20rpx;
+  color: #8b8b9e;
+  font-weight: 500;
+}
+
+.detail-value {
+  font-size: 26rpx;
+  color: #e8e8f0;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 费率值 - 蓝色等宽字体 */
+.detail-value.fee {
+  color: #4f8eff;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+/**
+ * 健康评分区域样式
+ * 使用渐变背景，点击可跳转详情页
+ */
+.score-section {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 24rpx;
+  padding: 24rpx;
+  background: linear-gradient(135deg, rgba(79, 142, 255, 0.08) 0%, rgba(168, 85, 247, 0.08) 100%);
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(79, 142, 255, 0.2);
+}
+
+/* 按下状态 */
+.score-section:active {
+  background: linear-gradient(135deg, rgba(79, 142, 255, 0.12) 0%, rgba(168, 85, 247, 0.12) 100%);
+}
+
+.score-info {
+  flex: 1;
+}
+
+.score-label {
+  font-size: 22rpx;
+  color: #8b8b9e;
+  display: block;
+}
+
+/* 等级大字体 - 渐变色 */
+.score-grade {
+  font-size: 36rpx;
+  font-weight: 800;
+  background: linear-gradient(135deg, #4f8eff, #a855f7, #ec4899);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  display: block;
+  margin: 8rpx 0;
+}
+
+.score-desc {
+  font-size: 22rpx;
+  color: #8b8b9e;
+  display: block;
+  margin-top: 4rpx;
+  line-height: 1.4;
+}
+
+.chart-card {
+  min-height: 400rpx;
+}
+
+.period-tabs {
+  display: flex;
+  gap: 8rpx;
+  margin-bottom: 16rpx;
+}
+
+.period-tab {
+  font-size: 24rpx;
+  color: #8b8b9e;
+  padding: 8rpx 20rpx;
+  border-radius: 8rpx;
+  background-color: #141414;
+}
+
+.period-tab.active {
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.15);
+}
+
+.chart-wrap {
+  height: 360rpx;
+}
+
+.chart-placeholder {
+  height: 300rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.daily-list {
+  max-height: 600rpx;
+  overflow-y: auto;
+}
+
+.daily-item {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid rgba(200, 200, 220, 0.04);
+}
+
+.daily-date {
+  width: 180rpx;
+  font-size: 24rpx;
+  color: #8b8b9e;
+}
+
+.daily-nav {
+  flex: 1;
+  font-size: 26rpx;
+  color: #e8e8f0;
+  text-align: right;
+}
+
+.daily-cum {
+  flex: 1;
+  font-size: 26rpx;
+  color: #8b8b9e;
+  text-align: right;
+}
+
+.daily-return {
+  width: 140rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  text-align: right;
+}
+
+.holdings-list {
+  margin-top: 16rpx;
+}
+
+.holding-item {
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid rgba(200, 200, 220, 0.06);
+  border-left: 4rpx solid transparent;
+  padding-left: 16rpx;
+}
+
+.holding-item:last-child {
+  border-bottom: none;
+}
+
+.holding-item.rank-border-1 {
+  border-left-color: #ff6b6b;
+}
+
+.holding-item.rank-border-2 {
+  border-left-color: #ffa502;
+}
+
+.holding-item.rank-border-3 {
+  border-left-color: #4f8eff;
+}
+
+.h-row1 {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.h-rank {
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #555555;
+  width: 32rpx;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.holding-item.rank-border-1 .h-rank { color: #ff6b6b; }
+.holding-item.rank-border-2 .h-rank { color: #ffa502; }
+.holding-item.rank-border-3 .h-rank { color: #4f8eff; }
+
+.h-logo {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 8rpx;
+  background-color: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.h-logo-fallback {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 8rpx;
+  background: linear-gradient(135deg, #4f8eff, #a855f7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.h-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h-code {
+  font-size: 22rpx;
+  color: #555555;
+  flex-shrink: 0;
+}
+
+.h-ratio-tag {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.1);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  flex-shrink: 0;
+}
+
+.h-row2 {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 12rpx;
+  padding-left: 92rpx;
+}
+
+.h-price-box,
+.h-change-box {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.h-label {
+  font-size: 22rpx;
+  color: #555555;
+}
+
+.h-value {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.h-bar-box {
+  flex: 1;
+}
+
+.h-bar-track {
+  height: 6rpx;
+  background-color: rgba(200, 200, 220, 0.08);
+  border-radius: 3rpx;
+  overflow: hidden;
+}
+
+.h-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #4f8eff, #6c5ce7);
+  border-radius: 3rpx;
+}
+
+.empty-holdings {
+  text-align: center;
+  padding: 40rpx;
+}
+
+/* ========== 持仓管理卡片 ========== */
+.holding-manage-card {
+  margin-top: 16rpx;
+  padding: 24rpx;
+  background-color: var(--card-bg, rgba(13, 13, 13, 0.7));
+  border-radius: 16rpx;
+}
+
+.holding-manage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.holding-manage-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.holding-status {
+  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  font-weight: 500;
+}
+
+/* 持仓信息行 */
+.holding-info-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.holding-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 16rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.holding-info-label {
+  font-size: 20rpx;
+  color: #8b8b9e;
+}
+
+.holding-info-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', monospace;
+}
+
+/* 操作按钮 */
+.holding-actions {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 20rpx;
+}
+
+.action-btn {
+  flex: 1;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.action-btn.primary {
+  background: rgba(79, 142, 255, 0.15);
+  border: 1rpx solid rgba(79, 142, 255, 0.3);
+  color: #4f8eff;
+}
+
+.action-btn.success {
+  background: rgba(34, 197, 94, 0.15);
+  border: 1rpx solid rgba(34, 197, 94, 0.3);
+  color: #22c55e;
+}
+
+.action-btn.purple {
+  background: rgba(168, 85, 247, 0.15);
+  border: 1rpx solid rgba(168, 85, 247, 0.3);
+  color: #a855f7;
+}
+
+.action-btn.accent {
+  background: rgba(79, 142, 255, 0.15);
+  border: 1rpx solid rgba(79, 142, 255, 0.3);
+  color: #4f8eff;
+}
+
+/* 待确认买入 */
+.pending-section {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.pending-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+
+.pending-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.pending-count {
+  font-size: 22rpx;
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.15);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+}
+
+.pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.pending-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx;
+  background: rgba(245, 158, 11, 0.06);
+  border-radius: 8rpx;
+  border: 1rpx solid rgba(245, 158, 11, 0.15);
+}
+
+.pending-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.pending-amount {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', monospace;
+}
+
+.pending-date {
+  font-size: 22rpx;
+  color: #8b8b9e;
+}
+
+.pending-cancel {
+  font-size: 24rpx;
+  color: #f5222d;
+  padding: 8rpx 16rpx;
+  border-radius: 6rpx;
+  background: rgba(245, 34, 45, 0.1);
+}
+
+/* 定投计划 */
+.auto-invest-section {
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.auto-invest-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12rpx;
+}
+
+.auto-invest-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.auto-invest-status {
+  font-size: 22rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  font-weight: 500;
+}
+
+.status-running {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+}
+
+.status-paused {
+  background: rgba(139, 139, 158, 0.15);
+  color: #8b8b9e;
+}
+
+.auto-invest-content {
+  background: rgba(168, 85, 247, 0.06);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(168, 85, 247, 0.15);
+  padding: 16rpx;
+}
+
+.auto-invest-info-row {
+  display: flex;
+  gap: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.auto-invest-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.auto-invest-label {
+  font-size: 20rpx;
+  color: #8b8b9e;
+}
+
+.auto-invest-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', monospace;
+}
+
+.auto-invest-actions {
+  display: flex;
+  gap: 12rpx;
+  justify-content: flex-end;
+}
+
+.invest-action-btn {
+  font-size: 24rpx;
+  padding: 8rpx 20rpx;
+  border-radius: 6rpx;
+  background: rgba(79, 142, 255, 0.15);
+  color: #4f8eff;
+}
+
+.invest-action-btn.danger {
+  background: rgba(245, 34, 45, 0.15);
+  color: #f5222d;
+}
+
+/* 基金经理 */
+.manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.manager-item {
+  display: flex;
+  gap: 16rpx;
+  padding: 16rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 12rpx;
+}
+
+.manager-avatar {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: rgba(79, 142, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  flex-shrink: 0;
+}
+
+.manager-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.manager-name-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.manager-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.manager-exp {
+  font-size: 20rpx;
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.1);
+  padding: 2rpx 8rpx;
+  border-radius: 4rpx;
+}
+
+.manager-meta {
+  display: flex;
+  gap: 16rpx;
+  font-size: 22rpx;
+  color: #8b8b9e;
+}
+
+/* 持仓分布 */
+.allocation-chart-wrap {
+  height: 300rpx;
+  margin-bottom: 16rpx;
+}
+
+.allocation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 22rpx;
+}
+
+.legend-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+}
+
+.legend-name {
+  color: #e8e8f0;
+}
+
+.legend-value {
+  color: #8b8b9e;
+  font-family: 'SF Mono', monospace;
+}
+
+/* 回撤走势 */
+.chart-card {
+  padding: 16rpx;
+}
+
+.chart-wrap {
+  height: 300rpx;
+}
+
+.chart-placeholder {
+  height: 300rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.period-tabs {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+
+.period-tab {
+  padding: 8rpx 16rpx;
+  font-size: 22rpx;
+  color: #8b8b9e;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8rpx;
+}
+
+.period-tab.active {
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.15);
+}
+
+/* 快捷入口 */
+.quick-entry-card {
+  padding: 24rpx;
+}
+
+.quick-entry-grid {
+  display: flex;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+
+.quick-entry-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 24rpx 12rpx;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.quick-entry-item:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.entry-icon {
+  font-size: 40rpx;
+}
+
+.entry-label {
+  font-size: 24rpx;
+  color: #e8e8f0;
+  font-weight: 500;
+}

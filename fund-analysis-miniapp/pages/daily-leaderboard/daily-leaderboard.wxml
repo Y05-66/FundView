@@ -1,0 +1,47 @@
+<view class="page theme-{{theme}}">
+  <view class="header">
+    <view class="title-row">
+      <text class="section-title">每日涨幅榜</text>
+      <text class="data-date" wx:if="{{dataDate}}">{{dataDate}}</text>
+      <text class="countdown" wx:if="{{countdown > 0}}">{{countdown}}s</text>
+    </view>
+    <view class="controls">
+      <view class="sort-toggle">
+        <view class="sort-btn {{sortOrder === 'desc' ? 'active' : ''}}" bindtap="setSortDesc">涨幅</view>
+        <view class="sort-btn {{sortOrder === 'asc' ? 'active' : ''}}" bindtap="setSortAsc">跌幅</view>
+      </view>
+      <picker mode="selector" range="{{fundTypeOptions}}" range-key="label"
+        value="{{fundTypeIndex}}" bindchange="onFundTypeChange">
+        <view class="filter-picker">{{fundTypeOptions[fundTypeIndex].label}}</view>
+      </picker>
+      <view class="refresh-btn" bindtap="refresh">刷新</view>
+    </view>
+  </view>
+
+  <!-- 排行榜列表 -->
+  <view class="leaderboard">
+    <rank-item wx:for="{{displayList}}" wx:key="fundCode"
+      rank="{{item.rank}}"
+      fundCode="{{item.fundCode}}"
+      fundName="{{item.fundName}}"
+      fundTypeName="{{item.fundTypeName}}"
+      metricValue="{{item.returnText}}"
+      metricName="日涨跌"
+      metricClass="{{item.returnClass}}" />
+  </view>
+
+  <loading wx:if="{{loading}}" />
+  <empty wx:if="{{!loading && displayList.length === 0}}" text="暂无数据" />
+
+  <!-- 更多/收起按钮 -->
+  <view class="btn-row" wx:if="{{(hasMore || expanded) && !loading}}">
+    <!-- 向下箭头：加载更多 -->
+    <view wx:if="{{hasMore}}" class="arrow-btn" bindtap="loadMore">
+      <text class="arrow-icon">↓</text>
+    </view>
+    <!-- 向上箭头：收起 -->
+    <view wx:if="{{expanded}}" class="arrow-btn" bindtap="collapse">
+      <text class="arrow-icon">↑</text>
+    </view>
+  </view>
+</view>

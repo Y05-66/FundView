@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "预警中心",
+  "usingComponents": {
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty"
+  }
+}

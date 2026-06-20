@@ -1,0 +1,6 @@
+{
+  "usingComponents": {
+    "ai-float": "../../components/ai-float/ai-float"
+  },
+  "navigationBarTitleText": "我的"
+}

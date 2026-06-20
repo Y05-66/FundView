@@ -1,0 +1,47 @@
+<view class="skeleton {{type}}">
+  <!-- 卡片骨架 -->
+  <block wx:if="{{type === 'card'}}">
+    <view class="skeleton-header">
+      <view class="skeleton-line skeleton-title"></view>
+    </view>
+    <view class="skeleton-body">
+      <view class="skeleton-line" wx:for="{{rows}}" wx:key="index" style="width: {{70 + index * 5}}%"></view>
+    </view>
+  </block>
+
+  <!-- 列表骨架 -->
+  <block wx:if="{{type === 'list'}}">
+    <view class="skeleton-list-item" wx:for="{{rows}}" wx:key="index">
+      <view class="skeleton-avatar"></view>
+      <view class="skeleton-content">
+        <view class="skeleton-line skeleton-title"></view>
+        <view class="skeleton-line skeleton-desc"></view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 表格骨架 -->
+  <block wx:if="{{type === 'table'}}">
+    <view class="skeleton-table-header">
+      <view class="skeleton-cell" wx:for="{{columns}}" wx:key="index"></view>
+    </view>
+    <view class="skeleton-table-row" wx:for="{{rows}}" wx:key="index">
+      <view class="skeleton-cell" wx:for="{{columns}}" wx:for-item="col" wx:key="col"></view>
+    </view>
+  </block>
+
+  <!-- 基金卡片骨架 -->
+  <block wx:if="{{type === 'fund-card'}}">
+    <view class="skeleton-fund-card">
+      <view class="skeleton-fund-header">
+        <view class="skeleton-line" style="width: 60%"></view>
+        <view class="skeleton-line" style="width: 30%"></view>
+      </view>
+      <view class="skeleton-fund-body">
+        <view class="skeleton-metric"></view>
+        <view class="skeleton-metric"></view>
+        <view class="skeleton-metric"></view>
+      </view>
+    </view>
+  </block>
+</view>

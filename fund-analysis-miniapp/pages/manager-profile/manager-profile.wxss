@@ -1,0 +1,222 @@
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 40rpx;
+}
+
+/* ========== 基金经理头部 ========== */
+.manager-header {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.manager-avatar {
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: rgba(79, 142, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36rpx;
+  flex-shrink: 0;
+}
+
+.manager-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.manager-name {
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+}
+
+.manager-company {
+  font-size: 24rpx;
+  color: #8b8b9e;
+}
+
+/* ========== 信息网格 ========== */
+.info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+}
+
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 20rpx 24rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.info-label {
+  font-size: 20rpx;
+  color: #8b8b9e;
+  font-weight: 500;
+}
+
+.info-value {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.info-value.tenure {
+  color: #4f8eff;
+}
+
+.info-value.scale {
+  color: #22c55e;
+}
+
+.info-value.count {
+  color: #f59e0b;
+}
+
+/* ========== 分割线 ========== */
+.info-divider {
+  height: 1rpx;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  margin: 24rpx 0;
+}
+
+/* ========== 关键业绩 ========== */
+.metrics-title {
+  font-size: 24rpx;
+  color: #8b8b9e;
+  font-weight: 600;
+  margin-bottom: 16rpx;
+  text-transform: uppercase;
+  letter-spacing: 2rpx;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+}
+
+.metric-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  padding: 24rpx;
+  background: linear-gradient(135deg, rgba(79, 142, 255, 0.06) 0%, rgba(168, 85, 247, 0.06) 100%);
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(79, 142, 255, 0.12);
+}
+
+.metric-label {
+  font-size: 22rpx;
+  color: #8b8b9e;
+}
+
+.metric-value {
+  font-size: 36rpx;
+  font-weight: 800;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+/* ========== 基金列表 ========== */
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+  margin-bottom: 16rpx;
+}
+
+.fund-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.fund-item {
+  padding: 20rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.fund-item:active {
+  background: rgba(79, 142, 255, 0.06);
+}
+
+.fund-row1 {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.fund-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag {
+  font-size: 20rpx;
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.12);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  flex-shrink: 0;
+}
+
+.fund-row2 {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.fund-code {
+  font-size: 22rpx;
+  color: #555555;
+  flex-shrink: 0;
+}
+
+.fund-scale {
+  font-size: 22rpx;
+  color: #8b8b9e;
+  flex: 1;
+}
+
+.fund-return-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+
+.fund-return-label {
+  font-size: 20rpx;
+  color: #555555;
+}
+
+.fund-return {
+  font-size: 28rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+/* ========== 空状态 ========== */
+.empty-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 80rpx;
+}

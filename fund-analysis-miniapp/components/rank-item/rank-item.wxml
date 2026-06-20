@@ -1,0 +1,19 @@
+<view class="rank-item" bindtap="onTap">
+  <view class="rank-badge {{rank <= 3 ? 'rank-top' : ''}}">{{rank}}</view>
+  <view class="rank-info">
+    <text class="rank-name">{{fundName}}</text>
+    <view class="rank-meta">
+      <text class="rank-code">{{fundCode}}</text>
+      <text class="rank-type tag tag-blue" wx:if="{{fundTypeName}}">{{fundTypeName}}</text>
+    </view>
+  </view>
+  <view class="rank-metric" wx:if="{{metricValue !== undefined}}">
+    <text class="metric-value {{metricClass}}">{{metricValue}}</text>
+    <text class="metric-name" wx:if="{{metricName}}">{{metricName}}</text>
+  </view>
+  <view class="rank-returns" wx:if="{{showReturns}}">
+    <text class="return-item {{return1wClass}}">{{return1wText}}</text>
+    <text class="return-item {{return1mClass}}">{{return1mText}}</text>
+    <text class="return-item {{return1yClass}}">{{return1yText}}</text>
+  </view>
+</view>

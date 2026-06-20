@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "健康评分",
+  "usingComponents": {
+    "score-ring": "../../components/score-ring/score-ring",
+    "metric-row": "../../components/metric-row/metric-row",
+    "loading": "../../components/loading/loading"
+  }
+}

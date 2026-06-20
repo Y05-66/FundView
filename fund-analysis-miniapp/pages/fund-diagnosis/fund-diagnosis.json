@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "基金诊断",
+  "usingComponents": {
+    "loading": "../../components/loading/loading",
+    "score-ring": "../../components/score-ring/score-ring"
+  }
+}

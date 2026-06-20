@@ -1,0 +1,87 @@
+.ai-float {
+  position: fixed;
+  z-index: 999;
+  /* 吸附动画：拖动中由 .dragging 禁用 */
+  transition: left 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* 拖动中：禁用过渡动画，实时跟随手指 */
+.ai-float.dragging {
+  transition: none !important;
+}
+
+.ai-float-btn {
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #4f8eff, #a855f7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: -4rpx 0 40rpx rgba(79, 142, 255, 0.3);
+  transition: box-shadow 0.3s ease, transform 0.3s ease;
+}
+
+/* 右侧默认阴影 */
+.ai-float .ai-float-btn {
+  box-shadow: -4rpx 0 40rpx rgba(79, 142, 255, 0.3);
+}
+
+/* 左侧阴影 */
+.ai-float.on-left .ai-float-btn {
+  box-shadow: 4rpx 0 40rpx rgba(79, 142, 255, 0.3);
+}
+
+.ai-float.active .ai-float-btn {
+  box-shadow: 0 8rpx 40rpx rgba(79, 142, 255, 0.4);
+}
+
+.ai-float.dragging .ai-float-btn {
+  transform: scale(1.15);
+  box-shadow: 0 12rpx 50rpx rgba(79, 142, 255, 0.6);
+}
+
+.ai-float-btn:active {
+  transform: scale(0.95);
+}
+
+.ai-icon {
+  font-size: 48rpx;
+  pointer-events: none;
+}
+
+.ai-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #4f8eff;
+  font-size: 18rpx;
+  animation: arrowBounce 1.5s infinite;
+  pointer-events: none;
+}
+
+/* 右侧箭头在左 */
+.ai-float:not(.on-left) .ai-arrow {
+  left: -16rpx;
+}
+
+/* 左侧箭头在右 */
+.ai-float.on-left .ai-arrow {
+  left: auto;
+  right: -16rpx;
+}
+
+@keyframes arrowBounce {
+  0%, 100% { transform: translateY(-50%) translateX(0); }
+  50% { transform: translateY(-50%) translateX(-6rpx); }
+}
+
+@keyframes arrowBounceLeft {
+  0%, 100% { transform: translateY(-50%) translateX(0); }
+  50% { transform: translateY(-50%) translateX(6rpx); }
+}
+
+/* 左侧箭头用反向动画 */
+.ai-float.on-left .ai-arrow {
+  animation-name: arrowBounceLeft;
+}

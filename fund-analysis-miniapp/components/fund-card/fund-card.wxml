@@ -1,0 +1,52 @@
+<view class="fund-card" bindtap="onTap">
+  <view class="fund-header">
+    <view class="fund-name-row">
+      <text class="fund-name">{{fund.fundName}}</text>
+      <text class="auto-invest-badge" wx:if="{{fund.autoInvestEnabled === 1}}">定</text>
+      <text class="fund-type tag tag-blue" wx:if="{{fund.fundTypeName}}">{{fund.fundTypeName}}</text>
+      <sparkline wx:if="{{sparklineData.length > 1}}" data="{{sparklineData}}" id="{{fund.fundCode}}" width="{{60}}" height="{{24}}" />
+    </view>
+    <text class="fund-code">{{fund.fundCode}}</text>
+  </view>
+
+  <view class="fund-tags" wx:if="{{fund.tags && fund.tags.length}}">
+    <text class="tag tag-purple" wx:for="{{fund.tags}}" wx:key="*this" wx:if="{{index < 3}}">{{item}}</text>
+  </view>
+
+  <view class="fund-body">
+    <view class="fund-metric">
+      <text class="metric-label">日涨跌</text>
+      <view class="metric-value-row">
+        <text class="metric-value {{returnClass}}">{{dailyReturnText}}</text>
+        <!-- 估值标记：盘中显示"估" -->
+        <text class="estimate-badge" wx:if="{{fund.isEstimate}}">估</text>
+        <!-- 日期标记：美股基金因时差显示实际数据日期（如"6/16"） -->
+        <text class="date-badge" wx:elif="{{dataDateText}}">{{dataDateText}}</text>
+      </view>
+    </view>
+    <view class="fund-metric">
+      <text class="metric-label">最新净值</text>
+      <text class="metric-value text-primary">{{unitNavText}}</text>
+    </view>
+    <!-- 多周期涨幅 -->
+    <view class="fund-metric" wx:if="{{fund.return1w}}">
+      <text class="metric-label">近1周</text>
+      <text class="metric-value {{return1wClass}}">{{return1wText}}</text>
+    </view>
+    <view class="fund-metric" wx:if="{{fund.return1m}}">
+      <text class="metric-label">近1月</text>
+      <text class="metric-value {{return1mClass}}">{{return1mText}}</text>
+    </view>
+    <view class="fund-metric" wx:if="{{fund.return1y}}">
+      <text class="metric-label">近1年</text>
+      <text class="metric-value {{return1yClass}}">{{return1yText}}</text>
+    </view>
+    <!-- 持仓盈亏 -->
+    <view class="fund-metric" wx:if="{{fund.profitLoss}}">
+      <text class="metric-label">盈亏</text>
+      <text class="metric-value {{profitClass}}">{{profitText}}</text>
+    </view>
+  </view>
+
+  <slot name="actions"></slot>
+</view>

@@ -1,0 +1,13 @@
+{
+  "name": "FundView 基金分析系统",
+  "short_name": "FundView",
+  "description": "专业的基金分析平台，提供实时估值、智能分析、组合管理等功能",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0f",
+  "theme_color": "#4f8eff",
+  "orientation": "portrait-primary",
+  "categories": ["finance", "business"],
+  "lang": "zh-CN",
+  "dir": "ltr"
+}

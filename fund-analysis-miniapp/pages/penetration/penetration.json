@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "持仓穿透",
+  "usingComponents": {
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty"
+  }
+}

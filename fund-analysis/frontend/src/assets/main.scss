@@ -1,0 +1,106 @@
+:root {
+  --primary-color: var(--accent-blue, #4f8eff);
+  --success-color: #67c23a;
+  --warning-color: #e6a23c;
+  --danger-color: #f56c6c;
+  --info-color: #909399;
+  --bg-color: var(--bg-primary, #0a0a0a);
+  --card-bg: var(--bg-surface, rgba(13, 13, 13, 0.8));
+  --text-primary: var(--text-primary, #e8e8f0);
+  --text-regular: var(--text-primary, #b0b0c0);
+  --text-secondary: var(--text-secondary, #8b8b9e);
+  --border-color: var(--border-primary, rgba(200, 200, 220, 0.06));
+  --text-on-accent: var(--text-on-accent, #e8e8f0);
+  --tint-03: rgba(200,200,220,0.03);
+  --tint-04: rgba(200,200,220,0.04);
+  --tint-05: rgba(200,200,220,0.05);
+  --tint-06: rgba(200,200,220,0.06);
+  --tint-08: rgba(200,200,220,0.08);
+  --tint-10: rgba(200,200,220,0.1);
+  --tint-15: rgba(200,200,220,0.15);
+  --tint-20: rgba(200,200,220,0.2);
+  --scrollbar-thumb: rgba(200,200,220,0.15);
+  --scrollbar-hover: rgba(200,200,220,0.3);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+  background-color: var(--bg-primary, var(--bg-color));
+  color: var(--text-primary);
+}
+
+.page-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.card {
+  background: var(--card-bg);
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border-primary, rgba(200, 200, 220, 0.03));
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+
+  h3 {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+}
+
+.stat-card {
+  text-align: center;
+  padding: 16px;
+
+  .stat-value {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--primary-color);
+    margin-bottom: 4px;
+  }
+
+  .stat-label {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+}
+
+.text-success { color: var(--success-color); }
+.text-danger { color: var(--danger-color); }
+.text-warning { color: var(--warning-color); }
+
+.health-grade {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-on-accent, #e8e8f0);
+
+  &.grade-aaa { background: linear-gradient(135deg, #00b894, #00cec9); }
+  &.grade-aa { background: linear-gradient(135deg, #00b894, #55efc4); }
+  &.grade-a { background: linear-gradient(135deg, #0984e3, #74b9ff); }
+  &.grade-bbb { background: linear-gradient(135deg, #fdcb6e, #ffeaa7); }
+  &.grade-bb { background: linear-gradient(135deg, #e17055, #fab1a0); }
+  &.grade-b { background: linear-gradient(135deg, #d63031, #ff7675); }
+}

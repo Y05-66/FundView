@@ -1,0 +1,79 @@
+<view class="page theme-{{theme}}">
+  <!-- 筛选条件 -->
+  <view class="card">
+    <view class="section-title">筛选条件</view>
+
+    <!-- 基金类型 -->
+    <view class="filter-group">
+      <text class="filter-label">基金类型</text>
+      <view class="filter-options">
+        <view class="filter-tag {{selectedTypes.includes(item.value) ? 'active' : ''}}"
+          wx:for="{{fundTypes}}" wx:key="value" bindtap="toggleType" data-value="{{item.value}}">
+          {{item.label}}
+        </view>
+      </view>
+    </view>
+
+    <!-- 规模范围 -->
+    <view class="filter-group">
+      <text class="filter-label">规模范围（亿）</text>
+      <view class="filter-range">
+        <input class="range-input" type="digit" placeholder="最小" value="{{minAsset}}" bindinput="onMinAssetInput" />
+        <text class="range-sep">-</text>
+        <input class="range-input" type="digit" placeholder="最大" value="{{maxAsset}}" bindinput="onMaxAssetInput" />
+      </view>
+    </view>
+
+    <!-- 费率范围 -->
+    <view class="filter-group">
+      <text class="filter-label">管理费率（%）</text>
+      <view class="filter-range">
+        <input class="range-input" type="digit" placeholder="最小" value="{{minFee}}" bindinput="onMinFeeInput" />
+        <text class="range-sep">-</text>
+        <input class="range-input" type="digit" placeholder="最大" value="{{maxFee}}" bindinput="onMaxFeeInput" />
+      </view>
+    </view>
+
+    <!-- 排序方式 -->
+    <view class="filter-group">
+      <text class="filter-label">排序方式</text>
+      <picker mode="selector" range="{{sortOptions}}" range-key="label" value="{{sortIndex}}" bindchange="onSortChange">
+        <view class="filter-picker">
+          {{sortOptions[sortIndex].label}}
+          <text class="picker-arrow">▼</text>
+        </view>
+      </picker>
+    </view>
+
+    <!-- 操作按钮 -->
+    <view class="filter-actions">
+      <button class="btn-outline" bindtap="resetFilters">重置</button>
+      <button class="btn-primary" bindtap="search" loading="{{loading}}">筛选</button>
+    </view>
+  </view>
+
+  <!-- 筛选结果 -->
+  <view class="card" wx:if="{{resultCount > 0}}">
+    <view class="section-title">筛选结果 ({{resultCount}})</view>
+    <view class="fund-list">
+      <view class="fund-item" wx:for="{{fundList}}" wx:key="fundCode">
+        <fund-card fund="{{item}}" />
+        <view class="item-actions">
+          <view class="action-btn" bindtap="goDetail" data-code="{{item.fundCode}}">详情</view>
+          <view class="action-btn primary" bindtap="addToWatchlist" data-code="{{item.fundCode}}" data-name="{{item.fundName}}">加自选</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 加载更多 -->
+    <view class="load-more" wx:if="{{hasMore && !loading}}" bindtap="loadMore">
+      <text wx:if="{{loadingMore}}">加载中...</text>
+      <text wx:else>加载更多</text>
+    </view>
+  </view>
+
+  <!-- 空状态 -->
+  <empty wx:if="{{!loading && searched && resultCount === 0}}" text="没有符合条件的基金" />
+
+  <loading wx:if="{{loading && fundList.length === 0}}" text="筛选中..." />
+</view>

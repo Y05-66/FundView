@@ -1,0 +1,131 @@
+<view class="page theme-{{theme}}">
+  <loading wx:if="{{loading}}" />
+
+  <view wx:if="{{!loading && healthScore}}">
+    <!-- 基金信息头 -->
+    <view class="card" wx:if="{{fundInfo}}">
+      <view class="fund-header">
+        <view class="fund-info">
+          <text class="fund-name">{{fundInfo.fundName}}</text>
+          <text class="fund-code">{{code}}</text>
+        </view>
+        <view class="fund-type-tag" wx:if="{{fundInfo.fundTypeName}}">{{fundInfo.fundTypeName}}</view>
+      </view>
+    </view>
+
+    <!-- 总分概览 -->
+    <view class="card score-card">
+      <view class="score-wrap">
+        <score-ring score="{{totalScore}}" grade="{{grade}}" size="{{220}}" />
+      </view>
+      <view class="grade-info">
+        <view class="grade-text" style="color: {{gradeColor}};">{{grade}}</view>
+        <view class="grade-desc">{{gradeDesc}}</view>
+      </view>
+    </view>
+
+    <!-- 六维评分 -->
+    <view class="card">
+      <view class="section-title">维度评分</view>
+      <view class="dimension-list">
+        <view class="dimension-item" wx:for="{{dimensions}}" wx:key="key">
+          <view class="dim-header">
+            <view class="dim-name-wrap">
+              <text class="dim-icon">{{item.icon}}</text>
+              <text class="dim-name">{{item.name}}</text>
+            </view>
+            <view class="dim-right">
+              <text class="dim-weight">权重 {{item.weight}}</text>
+              <text class="dim-score {{item.scoreClass}}">{{item.score}}</text>
+            </view>
+          </view>
+          <view class="dim-bar-bg">
+            <view class="dim-bar-fill" style="width: {{item.score}}%; background-color: {{item.barColor}};"></view>
+          </view>
+          <view class="dim-meta">
+            <text class="dim-desc">{{item.desc}}</text>
+            <text class="dim-level" style="color: {{item.barColor}};">{{item.scoreDesc}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 优势与劣势 -->
+    <view class="card" wx:if="{{strengths.length > 0 || weaknesses.length > 0}}">
+      <view class="section-title">优劣势分析</view>
+
+      <!-- 优势 -->
+      <view wx:if="{{strengths.length > 0}}" class="sw-section">
+        <view class="sw-header sw-strength">
+          <view class="sw-dot sw-dot-green"></view>
+          <text>优势</text>
+        </view>
+        <view class="sw-list">
+          <view class="sw-item" wx:for="{{strengths}}" wx:key="*this">
+            <text class="sw-bullet sw-bullet-green">+</text>
+            <text class="sw-text">{{item}}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 劣势 -->
+      <view wx:if="{{weaknesses.length > 0}}" class="sw-section">
+        <view class="sw-header sw-weakness">
+          <view class="sw-dot sw-dot-red"></view>
+          <text>劣势</text>
+        </view>
+        <view class="sw-list">
+          <view class="sw-item" wx:for="{{weaknesses}}" wx:key="*this">
+            <text class="sw-bullet sw-bullet-red">-</text>
+            <text class="sw-text">{{item}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 关键指标 -->
+    <view class="card" wx:if="{{performance || riskMetrics}}">
+      <view class="section-title">关键指标</view>
+      <view class="metrics-grid">
+        <view class="metric-item" wx:if="{{performance.return1y}}">
+          <text class="metric-label">近1年收益</text>
+          <text class="metric-value {{performance.return1y > 0 ? 'text-rise' : 'text-fall'}}">
+            {{performance.return1y > 0 ? '+' : ''}}{{performance.return1y}}%
+          </text>
+        </view>
+        <view class="metric-item" wx:if="{{performance.return6m}}">
+          <text class="metric-label">近6月收益</text>
+          <text class="metric-value {{performance.return6m > 0 ? 'text-rise' : 'text-fall'}}">
+            {{performance.return6m > 0 ? '+' : ''}}{{performance.return6m}}%
+          </text>
+        </view>
+        <view class="metric-item" wx:if="{{performance.return3m}}">
+          <text class="metric-label">近3月收益</text>
+          <text class="metric-value {{performance.return3m > 0 ? 'text-rise' : 'text-fall'}}">
+            {{performance.return3m > 0 ? '+' : ''}}{{performance.return3m}}%
+          </text>
+        </view>
+        <view class="metric-item" wx:if="{{riskMetrics.volatility}}">
+          <text class="metric-label">年化波动率</text>
+          <text class="metric-value">{{riskMetrics.volatility}}%</text>
+        </view>
+        <view class="metric-item" wx:if="{{riskMetrics.maxDrawdown}}">
+          <text class="metric-label">最大回撤</text>
+          <text class="metric-value text-fall">{{riskMetrics.maxDrawdown}}%</text>
+        </view>
+        <view class="metric-item" wx:if="{{riskMetrics.sharpeRatio}}">
+          <text class="metric-label">夏普比率</text>
+          <text class="metric-value">{{sharpeRatioText}}</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 投资建议 -->
+    <view class="card" wx:if="{{suggestion}}">
+      <view class="section-title">投资建议</view>
+      <view class="suggestion-box">
+        <text>{{suggestion}}</text>
+      </view>
+    </view>
+  </view>
+</view>

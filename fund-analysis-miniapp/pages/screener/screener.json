@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "基金筛选",
+  "usingComponents": {
+    "fund-card": "../../components/fund-card/fund-card",
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty"
+  }
+}

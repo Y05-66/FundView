@@ -1,0 +1,38 @@
+<view class="page theme-{{theme}}">
+  <loading wx:if="{{loading}}" />
+
+  <view wx:if="{{scoreData}}">
+    <!-- Score overview -->
+    <view class="card score-overview">
+      <view class="score-center">
+        <score-ring score="{{scoreData.totalScore}}" grade="{{scoreData.grade}}" size="{{240}}" />
+      </view>
+      <view class="grade-desc">{{gradeDesc}}</view>
+    </view>
+
+    <!-- Radar chart -->
+    <view class="card radar-card">
+      <view class="section-title">维度分析</view>
+      <view class="chart-wrap">
+        <ec-canvas id="radarChart" canvas-id="radarChart" ec="{{ecRadar}}"></ec-canvas>
+      </view>
+    </view>
+
+    <!-- Dimension details -->
+    <view class="card">
+      <view class="section-title">各项评分</view>
+      <view class="dimension-list">
+        <view class="dimension-item" wx:for="{{dimensions}}" wx:key="name">
+          <view class="dim-header">
+            <text class="dim-name">{{item.name}}</text>
+            <text class="dim-weight">权重 {{item.weight}}</text>
+            <text class="dim-score {{item.scoreClass}}">{{item.score}}</text>
+          </view>
+          <view class="dim-bar-bg">
+            <view class="dim-bar-fill" style="width: {{item.score}}%; background-color: {{item.barColor}};"></view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,86 @@
+<!-- 遮罩层：展开和详情时显示 -->
+<view class="mask" wx:if="{{mode !== 'collapsed'}}" bindtap="onMaskTap"></view>
+
+<!-- 面板 -->
+<view class="panel {{mode}}">
+
+  <!-- 收起状态：只显示上证指数 -->
+  <view class="collapsed-bar" bindtap="toggleExpand" wx:if="{{mode === 'collapsed' && shanghai}}">
+    <view class="index-info">
+      <text class="index-name">{{shanghai.name}}</text>
+      <text class="index-price {{shanghai.changeClass}}">{{shanghai.price}}</text>
+      <text class="index-change {{shanghai.changeClass}}">{{shanghai.changeAmtText}}</text>
+      <text class="index-pct {{shanghai.changeClass}}">{{shanghai.changePctText}}</text>
+    </view>
+    <view class="toggle-btn">
+      <text class="arrow">▲</text>
+    </view>
+  </view>
+
+  <!-- 展开状态：显示所有指数 -->
+  <view class="expanded-content" wx:if="{{mode === 'expanded'}}">
+    <view class="expanded-header" bindtap="toggleExpand">
+      <text class="header-title">大盘指数</text>
+      <view class="toggle-btn">
+        <text class="arrow">▼</text>
+      </view>
+    </view>
+    <scroll-view scroll-y class="index-scroll">
+      <view class="index-grid">
+        <view class="index-item {{item.changeClass}}" wx:for="{{indices}}" wx:key="code"
+          bindtap="onIndexTap" data-code="{{item.code}}" data-name="{{item.name}}">
+          <text class="item-name">{{item.name}}</text>
+          <text class="item-price">{{item.price}}</text>
+          <view class="item-change-row">
+            <text class="item-change">{{item.changeAmtText}}</text>
+            <text class="item-pct">{{item.changePctText}}</text>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 详情状态：当日走势 -->
+  <view class="detail-content" wx:if="{{mode === 'detail'}}">
+    <view class="detail-header">
+      <view class="back-btn" bindtap="backToList">
+        <text class="arrow">◀</text>
+        <text class="back-text">返回</text>
+      </view>
+      <text class="detail-title">{{detailName}}</text>
+    </view>
+    <view class="info-box" wx:if="{{detailInfo}}">
+      <view class="info-row">
+        <view class="info-cell">
+          <text class="info-label">今开</text>
+          <text class="info-val">{{detailInfo.open}}</text>
+        </view>
+        <view class="info-cell">
+          <text class="info-label">最高</text>
+          <text class="info-val text-rise">{{detailInfo.high}}</text>
+        </view>
+        <view class="info-cell">
+          <text class="info-label">成交量</text>
+          <text class="info-val">{{detailInfo.volume}}</text>
+        </view>
+      </view>
+      <view class="info-row">
+        <view class="info-cell">
+          <text class="info-label">昨收</text>
+          <text class="info-val">{{detailInfo.prevClose}}</text>
+        </view>
+        <view class="info-cell">
+          <text class="info-label">最低</text>
+          <text class="info-val text-fall">{{detailInfo.low}}</text>
+        </view>
+        <view class="info-cell">
+          <text class="info-label">成交额</text>
+          <text class="info-val">{{detailInfo.amount}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="chart-wrap">
+      <ec-canvas id="panelKline" canvas-id="panelKline" ec="{{ecKline}}"></ec-canvas>
+    </view>
+  </view>
+</view>

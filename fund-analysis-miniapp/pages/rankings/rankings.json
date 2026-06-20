@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "排行榜",
+  "usingComponents": {
+    "fund-card": "../../components/fund-card/fund-card",
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty",
+    "ai-float": "../../components/ai-float/ai-float"
+  }
+}

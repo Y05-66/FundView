@@ -1,0 +1,29 @@
+<view class="register-page theme-{{theme}}">
+  <view class="login-header">
+    <view class="logo">FV</view>
+    <view class="title">创建账号</view>
+  </view>
+
+  <view class="login-form">
+    <view class="form-item">
+      <input class="input" placeholder="用户名" placeholder-class="placeholder"
+        value="{{form.username}}" bindinput="onInputUsername" />
+    </view>
+    <view class="form-item">
+      <input class="input" placeholder="手机号" placeholder-class="placeholder"
+        type="number" maxlength="11" value="{{form.phone}}" bindinput="onInputPhone" />
+    </view>
+    <view class="form-item">
+      <input class="input" placeholder="密码（至少6位）" placeholder-class="placeholder"
+        password="{{true}}" value="{{form.password}}" bindinput="onInputPassword" />
+    </view>
+    <view class="form-item">
+      <input class="input" placeholder="确认密码" placeholder-class="placeholder"
+        password="{{true}}" value="{{form.confirmPassword}}" bindinput="onInputConfirm" />
+    </view>
+    <view class="btn-primary login-btn" bindtap="handleRegister">注册</view>
+    <view class="register-link" bindtap="goLogin">
+      已有账号？<text class="text-accent">去登录</text>
+    </view>
+  </view>
+</view>

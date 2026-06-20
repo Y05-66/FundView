@@ -1,0 +1,22 @@
+<view class="login-page theme-{{theme}}">
+  <view class="login-header">
+    <view class="logo">FV</view>
+    <view class="title">FundView</view>
+    <view class="subtitle">基金分析助手</view>
+  </view>
+
+  <view class="login-form">
+    <view class="form-item">
+      <input class="input" placeholder="用户名" placeholder-class="placeholder"
+        value="{{form.username}}" bindinput="onInputUsername" />
+    </view>
+    <view class="form-item">
+      <input class="input" placeholder="密码" placeholder-class="placeholder"
+        password="{{true}}" value="{{form.password}}" bindinput="onInputPassword" />
+    </view>
+    <view class="btn-primary login-btn" bindtap="handleLogin">登录</view>
+    <view class="register-link" bindtap="goRegister">
+      还没有账号？<text class="text-accent">立即注册</text>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,62 @@
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:fund_analysis}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      minimum-idle: 10
+      maximum-pool-size: 30
+      idle-timeout: 60000
+      max-lifetime: 1800000
+      connection-timeout: 5000
+      connection-test-query: SELECT 1
+      validation-timeout: 3000
+      leak-detection-threshold: 60000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      timeout: 5000ms
+
+logging:
+  level:
+    com.fundanalysis: debug
+    com.baomidou.mybatisplus: debug
+
+# 文件上传配置
+file:
+  upload:
+    # 上传文件存储根路径（相对项目目录）
+    base-dir: ./uploads
+    # 访问 URL 前缀
+    url-prefix: /uploads
+    # 允许的图片类型
+    allowed-types: image/jpeg,image/png,image/gif,image/webp
+    # 最大文件大小 5MB
+    max-size: 5242880
+
+# AI 助手配置
+ai:
+  provider: dashscope
+  api-key: ${DASHSCOPE_API_KEY}
+  model: qwen-turbo
+  # 备选模型列表（按优先级排列，主模型额度用完后自动切换）
+  fallback-models: qwen-plus,qwen-long,qwen-turbo-latest
+  base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  max-context-messages: 20
+  system-prompt: |
+    你是 FundView 基金分析助手，专门帮助用户分析基金、解答投资问题。
+    你可以访问用户的基金数据，包括基金基本信息、净值走势、持仓、业绩等。
+    回答要求：
+    1. 使用中文回答
+    2. 基于数据进行分析，给出有依据的建议
+    3. 对于风险相关问题，提醒用户投资有风险
+    4. 回答简洁明了，使用 markdown 格式
+    5. 如果用户问到具体基金，尽量结合该基金的实际数据分析

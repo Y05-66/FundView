@@ -1,0 +1,9 @@
+{
+  "navigationBarTitleText": "基金详情",
+  "usingComponents": {
+    "estimate-banner": "../../components/estimate-banner/estimate-banner",
+    "score-ring": "../../components/score-ring/score-ring",
+    "metric-row": "../../components/metric-row/metric-row",
+    "loading": "../../components/loading/loading"
+  }
+}

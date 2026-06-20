@@ -1,0 +1,10 @@
+<view class="ring-wrap" style="width:{{size}}rpx; height:{{size}}rpx;">
+  <view class="ring-bg"></view>
+  <view class="ring-progress" style="border-color: {{ringColor}}; clip: rect(0, {{size/2}}rpx, {{size}}rpx, 0); transform: rotate({{rotateDeg}}deg);"></view>
+  <view class="ring-progress ring-right" wx:if="{{showRight}}"
+    style="border-color: {{ringColor}}; clip: rect(0, {{size}}rpx, {{size}}rpx, {{size/2}}rpx); transform: rotate(0deg);"></view>
+  <view class="ring-inner">
+    <text class="ring-score">{{score}}</text>
+    <text class="ring-grade" wx:if="{{grade}}">{{grade}}</text>
+  </view>
+</view>

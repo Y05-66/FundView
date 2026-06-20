@@ -1,0 +1,96 @@
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 40rpx;
+}
+
+.header {
+  margin-bottom: 24rpx;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+}
+
+.data-date {
+  font-size: 24rpx;
+  color: #8b8b9e;
+  background-color: rgba(255, 255, 255, 0.06);
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.countdown {
+  font-size: 24rpx;
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.15);
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.sort-toggle {
+  display: flex;
+  background-color: #141414;
+  border-radius: 8rpx;
+  overflow: hidden;
+}
+
+.sort-btn {
+  padding: 12rpx 24rpx;
+  font-size: 26rpx;
+  color: #8b8b9e;
+}
+
+.sort-btn.active {
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.15);
+}
+
+.filter-picker {
+  font-size: 26rpx;
+  color: #e8e8f0;
+  padding: 12rpx 20rpx;
+  background-color: #141414;
+  border-radius: 8rpx;
+}
+
+.refresh-btn {
+  font-size: 26rpx;
+  color: #4f8eff;
+  padding: 12rpx 20rpx;
+}
+
+/* 更多/收起按钮 */
+.btn-row {
+  display: flex;
+  justify-content: center;
+  gap: 24rpx;
+  padding: 20rpx 0;
+}
+
+.arrow-btn {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.arrow-btn:active {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.arrow-icon {
+  font-size: 28rpx;
+  color: #8b8b9e;
+}

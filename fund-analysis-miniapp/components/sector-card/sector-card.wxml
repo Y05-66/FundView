@@ -1,0 +1,5 @@
+<view class="sector-card">
+  <text class="sector-rank">#{{rank}}</text>
+  <text class="sector-name">{{name}}</text>
+  <text class="sector-change {{changeClass}}">{{changeText}}</text>
+</view>

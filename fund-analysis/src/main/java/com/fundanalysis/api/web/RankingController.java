@@ -1,0 +1,670 @@
+package com.fundanalysis.api.web;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fundanalysis.api.dto.ApiResponse;
+import com.fundanalysis.api.dto.PageResult;
+import com.fundanalysis.api.dto.RankingDto;
+import com.fundanalysis.application.service.FundMarketRegionService;
+import com.fundanalysis.common.util.RedisCacheService;
+import com.fundanalysis.common.util.TradingDayUtil;
+import com.fundanalysis.domain.model.FundNav;
+import com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter;
+import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
+import com.fundanalysis.infrastructure.persistence.entity.FundNavEntity;
+import com.fundanalysis.infrastructure.persistence.mapper.FundInfoMapper;
+import com.fundanalysis.infrastructure.persistence.mapper.FundNavMapper;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.*;
+
+import java.math.BigDecimal;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+@Slf4j
+@Tag(name = "基金排行", description = "基金排行接口")
+@RestController
+@RequestMapping("/api/v1/rankings")
+@RequiredArgsConstructor
+public class RankingController {
+
+    private final FundInfoMapper fundInfoMapper;
+    private final FundNavMapper fundNavMapper;
+    private final TiantianFundDataSourceAdapter dataSource;
+    private final TradingDayUtil tradingDayUtil;
+    private final FundMarketRegionService fundMarketRegionService;
+    private final RedisCacheService redisCacheService;
+
+    /** 从东方财富 API 拉取的最大记录数（用于内存分页） */
+    private static final int API_MAX_SIZE = 300;
+
+    /** 缓存有效期：2分钟（交易时段需要更实时的数据） */
+    private static final long CACHE_TTL_MINUTES = 2;
+
+    /** 启动时预热排行缓存 */
+    @jakarta.annotation.PostConstruct
+    public void warmupCache() {
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                log.info("预热排行缓存...");
+                // 预取常用排行类型（使用 ft=all 一次性获取所有基金类型）
+                String[] sortFields = {"rzdf", "1z", "1y", "ln"}; // 日涨幅、近1周、近1月、近1年
+                for (String sortField : sortFields) {
+                    fetchWithCache(sortField, "desc", "all", API_MAX_SIZE);
+                }
+                log.info("排行缓存预热完成");
+            } catch (Exception e) {
+                log.warn("排行缓存预热失败: {}", e.getMessage());
+            }
+        });
+    }
+
+    @Operation(summary = "基金排行", description = "按类型获取基金排行（日涨幅和周期收益优先从东方财富 API 获取全量数据）")
+    @GetMapping("/{type}")
+    public ApiResponse<PageResult<RankingDto>> getRanking(
+            @Parameter(description = "排行类型: hot/return1w/return1m/return3m/return6m/return1y/scale/fee") @PathVariable String type,
+            @Parameter(description = "基金类型") @RequestParam(required = false) Integer fundType,
+            @Parameter(description = "排序方向: desc(涨)/asc(跌)") @RequestParam(defaultValue = "desc") String sortOrder,
+            @Parameter(description = "页码") @RequestParam(defaultValue = "1") int page,
+            @Parameter(description = "每页大小") @RequestParam(defaultValue = "20") int size) {
+
+        // 日涨幅排行：优先从东方财富 API 获取
+        if ("hot".equalsIgnoreCase(type)) {
+            return getHotRankingFromApi(fundType, sortOrder, page, size);
+        }
+
+        // 周期收益排行：优先从东方财富 API 获取
+        if (type.startsWith("return")) {
+            return getPerformanceRankingFromApi(type, fundType, page, size);
+        }
+
+        // 规模/费率排行：从本地数据库获取（东方财富无对应 API）
+        return getScaleOrFeeRanking(type, fundType, page, size);
+    }
+
+    // ========== 东方财富 API 全量获取 ==========
+
+    /** 所有基金类型分类（含 QDII 美股基金） */
+    private static final String[] ALL_FUND_TYPES = {"gp", "hh", "zq", "hb", "qdii"};
+
+    /**
+     * 从东方财富 API 获取排行数据。
+     * 优化：使用 ft=all 一次性获取所有基金类型，避免多次请求
+     */
+    private List<Map<String, String>> fetchRankingFromApi(String sortField, String sortOrder, Integer fundType, int pageSize) {
+        // 直接使用 ft=all 获取所有类型，或指定类型
+        String ft = fundType != null ? mapFundTypeToEastMoney(fundType) : "all";
+        return fetchWithCache(sortField, sortOrder, ft, pageSize);
+    }
+
+    /** 带缓存的API拉取（使用 Redis，交易时段感知） */
+    private List<Map<String, String>> fetchWithCache(String sortField, String sortOrder, String ft, int pageSize) {
+        String cacheKey = "ranking:api:" + sortField + ":" + ft;
+
+        // 尝试从 Redis 获取缓存
+        List<Map<String, String>> cached = redisCacheService.get(cacheKey, new TypeReference<List<Map<String, String>>>() {});
+        if (cached != null && !cached.isEmpty()) {
+            return cached;
+        }
+
+        // 从 API 获取数据
+        List<Map<String, String>> result = dataSource.fetchHotFunds(sortField, sortOrder, ft, pageSize);
+        if (result != null && !result.isEmpty()) {
+            // 存入 Redis（交易时段2分钟，非交易时段10分钟）
+            redisCacheService.setWithTradingAware(cacheKey, result, CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+        }
+        return result;
+    }
+
+    // ========== 日涨幅排行 ==========
+
+    /**
+     * 获取日涨幅排行
+     *
+     * <p>排行逻辑：</p>
+     * <ul>
+     *   <li>排行只显示实际涨幅（is_estimate=0），不显示估值数据</li>
+     *   <li>如果今天有中国基金的实际涨幅（收盘后），排行基准日期=今天</li>
+     *   <li>如果今天没有中国基金的实际涨幅（盘中），排行基准日期=上一个交易日</li>
+     *   <li>美股/欧洲基金因时差净值日期晚一天，但今天更新的实际涨幅也参与排行，
+     *       基金名后面标注净值日期（如"06/16"）</li>
+     *   <li>亚洲市场基金（恒生/日经/中概/港股/日韩）与A股同一交易日，不需要标注日期</li>
+     * </ul>
+     */
+    private ApiResponse<PageResult<RankingDto>> getHotRankingFromApi(Integer fundType, String sortOrder, int page, int size) {
+        // 检查 Redis 缓存
+        String cacheKey = "ranking:hot:" + (fundType != null ? fundType : "all") + ":" + sortOrder + ":" + page + ":" + size;
+        ApiResponse<PageResult<RankingDto>> cached = redisCacheService.get(cacheKey, new TypeReference<ApiResponse<PageResult<RankingDto>>>() {});
+        if (cached != null) {
+            return cached;
+        }
+
+        try {
+            LocalDate today = LocalDate.now();
+            LocalDate rankingDate;
+            long totalCount;
+
+            // 确定排行日期
+            QueryWrapper<FundNavEntity> todayCheckWrapper = new QueryWrapper<>();
+            todayCheckWrapper.eq("nav_date", today).eq("is_estimate", 0).isNotNull("daily_return");
+            if (fundType != null) {
+                todayCheckWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+            }
+            long todayCount = fundNavMapper.selectCount(todayCheckWrapper);
+
+            if (todayCount > 0) {
+                rankingDate = today;
+            } else {
+                rankingDate = tradingDayUtil.getPreviousTradingDay(today);
+            }
+
+            // 使用数据库排序和分页（避免加载全部数据到内存）
+            int offset = (page - 1) * size;
+            String orderClause = "asc".equalsIgnoreCase(sortOrder) ? "daily_return ASC" : "daily_return DESC";
+
+            // 查询总数
+            QueryWrapper<FundNavEntity> countWrapper = new QueryWrapper<>();
+            countWrapper.eq("nav_date", rankingDate).eq("is_estimate", 0).isNotNull("daily_return");
+            if (fundType != null) {
+                countWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+            }
+            totalCount = fundNavMapper.selectCount(countWrapper);
+
+            // 查询当前页数据（数据库排序+分页）
+            QueryWrapper<FundNavEntity> pageWrapper = new QueryWrapper<>();
+            pageWrapper.eq("nav_date", rankingDate).eq("is_estimate", 0).isNotNull("daily_return");
+            if (fundType != null) {
+                pageWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+            }
+            pageWrapper.orderByDesc("daily_return".equals(orderClause) ? null : "daily_return");
+            if ("asc".equalsIgnoreCase(sortOrder)) {
+                pageWrapper.orderByAsc("daily_return");
+            } else {
+                pageWrapper.orderByDesc("daily_return");
+            }
+            pageWrapper.last("LIMIT " + size + " OFFSET " + offset);
+
+            List<FundNavEntity> paged = fundNavMapper.selectList(pageWrapper);
+            log.info("今日排行：日期={}, 第{}页, 每页{}条, 共{}条", rankingDate, page, size, totalCount);
+
+            // 批量查询基金信息
+            List<String> pagedCodes = paged.stream().map(FundNavEntity::getFundCode).toList();
+            Map<String, FundInfoEntity> infoMap = new HashMap<>();
+            if (!pagedCodes.isEmpty()) {
+                List<FundInfoEntity> infos = fundInfoMapper.selectList(
+                        new QueryWrapper<FundInfoEntity>().in("fund_code", pagedCodes));
+                for (FundInfoEntity info : infos) {
+                    infoMap.put(info.getFundCode(), info);
+                }
+            }
+
+            List<RankingDto> dtos = new ArrayList<>();
+            int rank = offset + 1;
+            for (FundNavEntity nav : paged) {
+                FundInfoEntity info = infoMap.get(nav.getFundCode());
+                String dataDateStr = nav.getNavDate() != null ? nav.getNavDate().toString() : rankingDate.toString();
+
+                String navDateLabel = null;
+                if (nav.getNavDate() != null && !nav.getNavDate().equals(rankingDate)
+                        && isUsEuFund(nav.getFundCode())) {
+                    navDateLabel = String.format("%02d/%02d", nav.getNavDate().getMonthValue(), nav.getNavDate().getDayOfMonth());
+                }
+
+                dtos.add(RankingDto.builder()
+                        .rank(rank++)
+                        .fundCode(nav.getFundCode())
+                        .fundName(info != null ? info.getFundName() : "")
+                        .fundTypeName(getFundTypeName(info != null ? info.getFundType() : null))
+                        .metricValue(nav.getDailyReturn())
+                        .metricName("日涨幅(%)")
+                        .dataDate(dataDateStr)
+                        .navDateLabel(navDateLabel)
+                        .build());
+            }
+
+            fillPeriodReturns(dtos);
+            fillTags(dtos);
+            ApiResponse<PageResult<RankingDto>> result = ApiResponse.ok(PageResult.<RankingDto>builder()
+                    .records(dtos)
+                    .total(totalCount)
+                    .page(page)
+                    .size(size)
+                    .pages((int) Math.ceil((double) totalCount / size))
+                    .build());
+
+            // 写入 Redis 缓存（交易时段2分钟，非交易时段10分钟）
+            redisCacheService.setWithTradingAware(cacheKey, result, CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+
+            return result;
+        } catch (Exception e) {
+            log.warn("日涨幅排行查询失败: {}", e.getMessage());
+            LocalDate prevTradingDay = tradingDayUtil.getPreviousTradingDay(LocalDate.now());
+            return queryDailyReturnFromDb(prevTradingDay, fundType, sortOrder, page, size);
+        }
+    }
+
+    /**
+     * 海外基金名称关键词（与 DataSchedulerService 保持一致）
+     * 包括：美股/欧洲/亚洲等所有海外市场
+     */
+    private static final String OVERSEAS_FUND_NAME_CONDITION =
+            "fund_name LIKE '%QDII%' OR fund_name LIKE '%全球%' OR fund_name LIKE '%海外%'"
+            + " OR fund_name LIKE '%纳斯达克%' OR fund_name LIKE '%标普%'"
+            + " OR fund_name LIKE '%美股%' OR fund_name LIKE '%美国%'"
+            + " OR fund_name LIKE '%欧洲%' OR fund_name LIKE '%德国%'"
+            + " OR fund_name LIKE '%英国%' OR fund_name LIKE '%法国%'"
+            + " OR fund_name LIKE '%日经%' OR fund_name LIKE '%恒生%' OR fund_name LIKE '%中概%'";
+
+    /**
+     * 构建海外基金子查询（与 DataSchedulerService 的 QDII 识别逻辑一致）
+     */
+    private String buildOverseasFundSubQuery() {
+        return "SELECT fund_code FROM fund_info WHERE fund_type = 7 OR (" + OVERSEAS_FUND_NAME_CONDITION + ")";
+    }
+
+    /**
+     * 基于持仓判断是否为美股/欧洲基金（持仓占比超过50%为美股/欧洲股票）
+     * 只有美股和欧洲基金需要时差处理，其他海外市场（港股/日韩/亚洲）与A股同一交易日
+     * <p>
+     * 优先使用 market_region 字段，fallback 到持仓分析。
+     */
+    private boolean isUsEuFund(String fundCode) {
+        // 优先查 market_region
+        FundInfoEntity fund = fundInfoMapper.selectOne(
+                new QueryWrapper<FundInfoEntity>()
+                        .eq("fund_code", fundCode)
+                        .select("market_region")
+                        .last("LIMIT 1"));
+        if (fund != null && fund.getMarketRegion() != null) {
+            return "US".equals(fund.getMarketRegion()) || "EU".equals(fund.getMarketRegion());
+        }
+        // fallback：实时分析（复用 FundMarketRegionService 的持仓分析逻辑）
+        String region = fundMarketRegionService.analyzeMarketRegion(fundCode);
+        return "US".equals(region) || "EU".equals(region);
+    }
+
+    /**
+     * 构建美股/欧洲基金子查询
+     * <p>
+     * 优先使用 market_region 字段，无数据时 fallback 到持仓分析。
+     */
+    private String buildUsEuFundByHoldingsSubQuery() {
+        return "SELECT fund_code FROM fund_info WHERE market_region IN ('US', 'EU') "
+                + "OR (market_region IS NULL AND fund_code IN ("
+                + "SELECT fh.fund_code FROM fund_holding fh "
+                + "WHERE fh.report_date = (SELECT MAX(report_date) FROM fund_holding WHERE fund_code = fh.fund_code) "
+                + "GROUP BY fh.fund_code "
+                + "HAVING SUM(CASE WHEN fh.stock_market IN ('US', 'EU', 'UK', 'DE', 'FR') THEN fh.holding_ratio ELSE 0 END) * 100 "
+                + "/ NULLIF(SUM(fh.holding_ratio), 0) >= 70))";
+    }
+
+
+
+    private ApiResponse<PageResult<RankingDto>> queryDailyReturnFromDb(java.time.LocalDate date, Integer fundType, String sortOrder, int page, int size) {
+        int offset = (page - 1) * size;
+
+        // 查询指定日期的实际涨幅数据（is_estimate=0）
+        QueryWrapper<FundNavEntity> wrapper = new QueryWrapper<>();
+        wrapper.eq("nav_date", date).eq("is_estimate", 0).isNotNull("daily_return");
+        if (fundType != null) {
+            wrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+        }
+        List<FundNavEntity> navList = fundNavMapper.selectList(wrapper);
+
+        if (navList.isEmpty()) {
+            return emptyPage(page, size);
+        }
+
+        // 按涨幅排序
+        if ("asc".equalsIgnoreCase(sortOrder)) {
+            navList.sort((a, b) -> a.getDailyReturn().compareTo(b.getDailyReturn()));
+        } else {
+            navList.sort((a, b) -> b.getDailyReturn().compareTo(a.getDailyReturn()));
+        }
+
+        // 分页
+        int fromIndex = Math.min(offset, navList.size());
+        int toIndex = Math.min(fromIndex + size, navList.size());
+        List<FundNavEntity> paged = navList.subList(fromIndex, toIndex);
+
+        // 批量查询基金信息，避免 N+1 查询
+        List<String> pagedCodes = paged.stream().map(FundNavEntity::getFundCode).toList();
+        Map<String, FundInfoEntity> infoMap = new HashMap<>();
+        if (!pagedCodes.isEmpty()) {
+            List<FundInfoEntity> infos = fundInfoMapper.selectList(
+                    new QueryWrapper<FundInfoEntity>().in("fund_code", pagedCodes));
+            for (FundInfoEntity info : infos) {
+                infoMap.put(info.getFundCode(), info);
+            }
+        }
+
+        List<RankingDto> dtos = new ArrayList<>();
+        int rank = offset + 1;
+        for (FundNavEntity nav : paged) {
+            FundInfoEntity info = infoMap.get(nav.getFundCode());
+            String dataDateStr = nav.getNavDate() != null ? nav.getNavDate().toString() : date.toString();
+            dtos.add(RankingDto.builder()
+                    .rank(rank++)
+                    .fundCode(nav.getFundCode())
+                    .fundName(info != null ? info.getFundName() : "")
+                    .fundTypeName(getFundTypeName(info != null ? info.getFundType() : null))
+                    .metricValue(nav.getDailyReturn())
+                    .metricName("日涨幅(%)")
+                    .dataDate(dataDateStr)
+                    .build());
+        }
+
+        fillPeriodReturns(dtos);
+        fillTags(dtos);
+        return ApiResponse.ok(PageResult.<RankingDto>builder()
+                .records(dtos)
+                .total((long) navList.size())
+                .page(page)
+                .size(size)
+                .pages((int) Math.ceil((double) navList.size() / size))
+                .build());
+    }
+
+    // ========== 周期收益排行（东方财富 API） ==========
+
+    private ApiResponse<PageResult<RankingDto>> getPerformanceRankingFromApi(String type, Integer fundType, int page, int size) {
+        try {
+            String sortField = switch (type.toLowerCase()) {
+                case "return1w" -> "1z";
+                case "return1m" -> "1y";
+                case "return3m" -> "3y";
+                case "return6m" -> "6y";
+                case "return1y" -> "ln";
+                default -> "1z";
+            };
+            String metricName = switch (type.toLowerCase()) {
+                case "return1w" -> "近1周(%)";
+                case "return1m" -> "近1月(%)";
+                case "return3m" -> "近3月(%)";
+                case "return6m" -> "近6月(%)";
+                case "return1y" -> "近1年(%)";
+                default -> "近1周(%)";
+            };
+            String fieldKey = switch (type.toLowerCase()) {
+                case "return1w" -> "return1w";
+                case "return1m" -> "return1m";
+                case "return3m" -> "return3m";
+                case "return6m" -> "return6m";
+                case "return1y" -> "return1y";
+                default -> "return1w";
+            };
+
+            // 从东方财富拉取全量数据（含 QDII），按对应周期降序排列
+            List<Map<String, String>> funds = fetchRankingFromApi(sortField, "desc", fundType, API_MAX_SIZE);
+
+            List<RankingDto> allDtos = new ArrayList<>();
+            for (Map<String, String> fund : funds) {
+                allDtos.add(RankingDto.builder()
+                        .fundCode(fund.getOrDefault("fundCode", ""))
+                        .fundName(fund.getOrDefault("fundName", ""))
+                        .fundTypeName(fund.getOrDefault("fundTypeName", ""))
+                        .metricValue(parseBigDecimal(fund.getOrDefault(fieldKey, "")))
+                        .metricName(metricName)
+                        .return1w(parseBigDecimal(fund.getOrDefault("return1w", "")))
+                        .return1m(parseBigDecimal(fund.getOrDefault("return1m", "")))
+                        .return1y(parseBigDecimal(fund.getOrDefault("return1y", "")))
+                        .build());
+            }
+
+            // 按指标值降序排列
+            allDtos.sort((a, b) -> {
+                BigDecimal va = a.getMetricValue();
+                BigDecimal vb = b.getMetricValue();
+                if (va == null && vb == null) return 0;
+                if (va == null) return 1;
+                if (vb == null) return -1;
+                return vb.compareTo(va);
+            });
+
+            // 分配排名
+            int rank = 1;
+            for (RankingDto dto : allDtos) {
+                dto.setRank(rank++);
+            }
+
+            fillTags(allDtos);
+            return paginate(allDtos, page, size);
+        } catch (Exception e) {
+            log.warn("东方财富周期收益排行 API 调用失败，回退到本地数据库: {}", e.getMessage());
+            return getPeriodReturnRankingFromDb(type, fundType, page, size);
+        }
+    }
+
+    /**
+     * 周期收益排行本地数据库回退方案
+     */
+    private ApiResponse<PageResult<RankingDto>> getPeriodReturnRankingFromDb(String type, Integer fundType, int page, int size) {
+        int days = switch (type.toLowerCase()) {
+            case "return1w" -> 7;
+            case "return1m" -> 30;
+            case "return3m" -> 90;
+            case "return6m" -> 180;
+            case "return1y" -> 365;
+            default -> 7;
+        };
+        String metricName = switch (type.toLowerCase()) {
+            case "return1w" -> "近1周(%)";
+            case "return1m" -> "近1月(%)";
+            case "return3m" -> "近3月(%)";
+            case "return6m" -> "近6月(%)";
+            case "return1y" -> "近1年(%)";
+            default -> "近1周(%)";
+        };
+
+        int offset = (page - 1) * size;
+        long total = fundNavMapper.countByPeriodReturn(days, fundType);
+        if (total == 0) {
+            return emptyPage(page, size);
+        }
+
+        List<Map<String, Object>> rows = fundNavMapper.rankByPeriodReturn(days, fundType, offset, size);
+        List<RankingDto> dtos = buildRankingDtos(rows, offset, metricName);
+        return ApiResponse.ok(PageResult.<RankingDto>builder()
+                .records(dtos).total(total).page(page).size(size)
+                .pages((int) Math.ceil((double) total / size)).build());
+    }
+
+    // ========== 规模/费率排行（本地数据库） ==========
+
+    private ApiResponse<PageResult<RankingDto>> getScaleOrFeeRanking(String type, Integer fundType, int page, int size) {
+        Page<FundInfoEntity> pageParam = new Page<>(page, size);
+        QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
+        if (fundType != null) {
+            wrapper.eq("fund_type", fundType);
+        }
+        switch (type.toLowerCase()) {
+            case "scale" -> wrapper.orderByDesc("net_asset");
+            case "fee" -> wrapper.orderByAsc("manage_fee_rate");
+            default -> wrapper.orderByDesc("net_asset");
+        }
+
+        Page<FundInfoEntity> result = fundInfoMapper.selectPage(pageParam, wrapper);
+        AtomicInteger rank = new AtomicInteger((page - 1) * size + 1);
+
+        List<RankingDto> dtos = result.getRecords().stream()
+                .map(e -> {
+                    String mn;
+                    BigDecimal mv;
+                    if ("fee".equalsIgnoreCase(type)) {
+                        mn = "管理费率";
+                        mv = e.getManageFeeRate();
+                        if (mv != null) mv = mv.multiply(new BigDecimal("100"));
+                    } else {
+                        mn = "净资产(亿元)";
+                        mv = e.getNetAsset();
+                    }
+                    return RankingDto.builder()
+                            .rank(rank.getAndIncrement())
+                            .fundCode(e.getFundCode())
+                            .fundName(e.getFundName())
+                            .fundTypeName(getFundTypeName(e.getFundType()))
+                            .metricValue(mv)
+                            .metricName(mn)
+                            .build();
+                })
+                .toList();
+
+        fillPeriodReturns(dtos);
+        fillTags(dtos);
+
+        return ApiResponse.ok(PageResult.<RankingDto>builder()
+                .records(dtos).total(result.getTotal()).page(page).size(size)
+                .pages((int) result.getPages()).build());
+    }
+
+    // ========== 通用工具方法 ==========
+
+    /** 从本地数据库填充周期收益（补充 return1w/return1m/return1y 字段） */
+    private void fillPeriodReturns(List<RankingDto> dtos) {
+        if (dtos.isEmpty()) return;
+        List<String> codes = dtos.stream().map(RankingDto::getFundCode).toList();
+        try {
+            List<Map<String, Object>> returns = fundNavMapper.getPeriodReturnsByFundCodes(codes);
+            Map<String, Map<String, Object>> returnsMap = new java.util.HashMap<>();
+            for (Map<String, Object> row : returns) {
+                returnsMap.put((String) row.get("fundCode"), row);
+            }
+
+            for (RankingDto dto : dtos) {
+                Map<String, Object> r = returnsMap.get(dto.getFundCode());
+                if (r != null) {
+                    if (r.get("return1w") != null) dto.setReturn1w(new BigDecimal(r.get("return1w").toString()));
+                    if (r.get("return1m") != null) dto.setReturn1m(new BigDecimal(r.get("return1m").toString()));
+                    if (r.get("return1y") != null) dto.setReturn1y(new BigDecimal(r.get("return1y").toString()));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to fill period returns: {}", e.getMessage());
+        }
+    }
+
+    /** 从本地数据库填充基金标签 */
+    private void fillTags(List<RankingDto> dtos) {
+        if (dtos.isEmpty()) return;
+        List<String> codes = dtos.stream().map(RankingDto::getFundCode).toList();
+        try {
+            QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
+            wrapper.in("fund_code", codes).select("fund_code", "tags");
+            List<FundInfoEntity> infos = fundInfoMapper.selectList(wrapper);
+            Map<String, String> tagsMap = new java.util.HashMap<>();
+            for (FundInfoEntity info : infos) {
+                tagsMap.put(info.getFundCode(), info.getTags());
+            }
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            for (RankingDto dto : dtos) {
+                String tagsJson = tagsMap.get(dto.getFundCode());
+                if (tagsJson != null && !tagsJson.isBlank()) {
+                    try {
+                        dto.setTags(mapper.readValue(tagsJson, new com.fasterxml.jackson.core.type.TypeReference<>() {}));
+                    } catch (Exception ignored) {}
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to fill tags: {}", e.getMessage());
+        }
+    }
+
+    /** 构建周期收益排名 DTO（从本地数据库查询结果） */
+    private List<RankingDto> buildRankingDtos(List<Map<String, Object>> rows, int offset, String metricName) {
+        List<RankingDto> dtos = new ArrayList<>();
+        int rank = offset + 1;
+        for (Map<String, Object> row : rows) {
+            BigDecimal periodReturn = row.get("periodReturn") != null
+                    ? new BigDecimal(row.get("periodReturn").toString()) : null;
+            Integer fundType = row.get("fundType") != null
+                    ? Integer.valueOf(row.get("fundType").toString()) : null;
+            dtos.add(RankingDto.builder()
+                    .rank(rank++)
+                    .fundCode((String) row.get("fundCode"))
+                    .fundName((String) row.get("fundName"))
+                    .fundTypeName(getFundTypeName(fundType))
+                    .metricValue(periodReturn)
+                    .metricName(metricName)
+                    .build());
+        }
+        fillPeriodReturns(dtos);
+        fillTags(dtos);
+        return dtos;
+    }
+
+    /** 将基金类型映射为东方财富 API 的 ft 参数 */
+    private String mapFundTypeToEastMoney(Integer fundType) {
+        if (fundType == null) return "all";
+        return switch (fundType) {
+            case 1 -> "gp";    // 股票型
+            case 2 -> "hh";    // 混合型
+            case 3 -> "zq";    // 债券型
+            case 4 -> "hb";    // 货币型
+            case 7 -> "qdii";  // QDII
+            default -> "all";
+        };
+    }
+
+    /** 按指标值排序 DTO 列表 */
+    private void sortDtos(List<RankingDto> dtos, String sortOrder) {
+        dtos.sort((a, b) -> {
+            BigDecimal va = a.getMetricValue();
+            BigDecimal vb = b.getMetricValue();
+            if (va == null && vb == null) return 0;
+            if (va == null) return 1;
+            if (vb == null) return -1;
+            int cmp = vb.compareTo(va); // 默认降序
+            return "asc".equalsIgnoreCase(sortOrder) ? -cmp : cmp;
+        });
+    }
+
+    /** 内存分页：从全量列表中截取当前页 */
+    private ApiResponse<PageResult<RankingDto>> paginate(List<RankingDto> allDtos, int page, int size) {
+        int start = (page - 1) * size;
+        int end = Math.min(start + size, allDtos.size());
+        List<RankingDto> pageData = start < allDtos.size() ? allDtos.subList(start, end) : new ArrayList<>();
+        return ApiResponse.ok(PageResult.<RankingDto>builder()
+                .records(pageData).total(allDtos.size()).page(page).size(size)
+                .pages((int) Math.ceil((double) allDtos.size() / size)).build());
+    }
+
+    private ApiResponse<PageResult<RankingDto>> emptyPage(int page, int size) {
+        return ApiResponse.ok(PageResult.<RankingDto>builder()
+                .records(List.of()).total(0).page(page).size(size).pages(0).build());
+    }
+
+    private BigDecimal parseBigDecimal(String value) {
+        if (value == null || value.isBlank() || value.equals("---") || value.equals("")) return null;
+        try {
+            return new BigDecimal(value.replace("%", "").trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String getFundTypeName(Integer type) {
+        if (type == null) return "未知";
+        return switch (type) {
+            case 1 -> "股票型";
+            case 2 -> "混合型";
+            case 3 -> "债券型";
+            case 4 -> "货币型";
+            case 5 -> "另类";
+            case 6 -> "FOF";
+            case 7 -> "QDII";
+            default -> "未知";
+        };
+    }
+}

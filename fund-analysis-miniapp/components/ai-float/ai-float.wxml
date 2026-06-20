@@ -1,0 +1,12 @@
+<view
+  class="ai-float {{isActive ? 'active' : ''}} {{isDragging ? 'dragging' : ''}} {{btnSide === 'left' ? 'on-left' : ''}}"
+  style="top: {{btnY}}px; left: {{btnX}}px;"
+  bindtouchstart="onTouchStart"
+  bindtouchmove="onTouchMove"
+  bindtouchend="onTouchEnd"
+>
+  <view class="ai-float-btn">
+    <text class="ai-icon">🚀</text>
+  </view>
+  <view class="ai-arrow" wx:if="{{!isActive && !isDragging}}">{{btnSide === 'left' ? '▶' : '◀'}}</view>
+</view>

@@ -1,0 +1,4 @@
+<view class="metric-row">
+  <text class="metric-label">{{label}}</text>
+  <text class="metric-value {{colorClass}}">{{value || '-'}}</text>
+</view>

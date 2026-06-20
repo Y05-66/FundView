@@ -1,0 +1,51 @@
+<view class="profile-page theme-{{theme}}">
+  <view class="profile-header">
+    <view class="avatar" bindtap="onChooseAvatar">
+      <image wx:if="{{userInfo.avatarUrl}}" class="avatar-img" src="{{userInfo.avatarUrl}}" mode="aspectFill" />
+      <text wx:else class="avatar-letter">{{avatarLetter}}</text>
+      <view class="avatar-edit">📷</view>
+    </view>
+    <view class="username">{{userInfo.username || '-'}}</view>
+    <view class="phone">{{userInfo.phone || '-'}}</view>
+    <view class="risk-tag tag" wx:if="{{userInfo.riskLevel}}">
+      {{riskLabel}}
+    </view>
+  </view>
+
+  <view class="card form-card">
+    <view class="form-item">
+      <text class="form-label">用户名</text>
+      <input class="input" value="{{userInfo.username}}" disabled />
+    </view>
+    <view class="form-item">
+      <text class="form-label">手机号</text>
+      <input class="input" value="{{userInfo.phone}}" disabled />
+    </view>
+    <view class="form-item">
+      <text class="form-label">昵称</text>
+      <input class="input" placeholder="设置昵称" placeholder-class="placeholder"
+        value="{{form.nickname}}" bindinput="onInputNickname" />
+    </view>
+    <view class="form-item">
+      <text class="form-label">风险偏好</text>
+      <picker mode="selector" range="{{riskOptions}}" range-key="label"
+        value="{{riskIndex}}" bindchange="onRiskChange">
+        <view class="picker-value">
+          {{riskOptions[riskIndex].label}}
+          <text class="picker-arrow">></text>
+        </view>
+      </picker>
+    </view>
+    <view class="btn-primary save-btn" bindtap="handleSave">保存修改</view>
+  </view>
+
+  <view class="card settings-card" bindtap="goSettings">
+    <view class="settings-row">
+      <text class="settings-icon">⚙️</text>
+      <text class="settings-text">服务器设置</text>
+      <text class="settings-arrow">></text>
+    </view>
+  </view>
+
+  <view class="btn-danger logout-btn" bindtap="handleLogout">退出登录</view>
+</view>

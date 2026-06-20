@@ -1,0 +1,85 @@
+<view class="page theme-{{theme}}">
+  <!-- 标签切换 -->
+  <view class="tab-bar">
+    <view class="tab-item {{activeTab === 'alerts' ? 'active' : ''}}" bindtap="onTabChange" data-tab="alerts">我的预警</view>
+    <view class="tab-item {{activeTab === 'logs' ? 'active' : ''}}" bindtap="onTabChange" data-tab="logs">触发日志</view>
+  </view>
+
+  <!-- 预警列表 -->
+  <view wx:if="{{activeTab === 'alerts'}}">
+    <view class="alert-list" wx:if="{{alerts.length > 0}}">
+      <view class="alert-item" wx:for="{{alerts}}" wx:key="id">
+        <view class="alert-main">
+          <view class="alert-icon">{{item.alertTypeIcon}}</view>
+          <view class="alert-info">
+            <view class="alert-name">{{item.fundName}}</view>
+            <view class="alert-meta">
+              <text class="alert-type">{{item.alertTypeLabel}}</text>
+              <text class="alert-threshold">{{item.thresholdText}}</text>
+            </view>
+          </view>
+          <view class="alert-actions">
+            <switch class="alert-switch" checked="{{item.enabled}}" bindchange="onToggleAlert" data-id="{{item.id}}" color="#4f8eff" />
+          </view>
+        </view>
+        <view class="alert-delete" bindtap="onDeleteAlert" data-id="{{item.id}}">删除</view>
+      </view>
+    </view>
+
+    <empty wx:if="{{!loading && alerts.length === 0}}" text="暂无预警规则" />
+
+    <!-- 创建按钮 -->
+    <view class="fab-btn" bindtap="onShowCreate">
+      <text class="fab-icon">+</text>
+    </view>
+  </view>
+
+  <!-- 触发日志 -->
+  <view wx:if="{{activeTab === 'logs'}}">
+    <view class="log-list" wx:if="{{alertLogs.length > 0}}">
+      <view class="log-item" wx:for="{{alertLogs}}" wx:key="id">
+        <view class="log-icon">{{item.alertTypeIcon}}</view>
+        <view class="log-content">
+          <view class="log-msg">{{item.message}}</view>
+          <view class="log-fund">{{item.fundName}}</view>
+          <view class="log-time">{{item.triggeredAt}}</view>
+        </view>
+      </view>
+    </view>
+
+    <empty wx:if="{{!loading && alertLogs.length === 0}}" text="暂无触发记录" />
+  </view>
+
+  <loading wx:if="{{loading}}" />
+
+  <!-- 创建预警弹窗 -->
+  <view class="mask" wx:if="{{showCreate}}" bindtap="onHideCreate"></view>
+  <view class="create-panel {{showCreate ? 'show' : ''}}">
+    <view class="panel-header">
+      <text class="panel-title">创建预警</text>
+      <text class="panel-close" bindtap="onHideCreate">X</text>
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">基金代码</text>
+      <input class="form-input" placeholder="输入基金代码" value="{{newAlert.fundCode}}" bindinput="onFundCodeInput" />
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">预警类型</text>
+      <picker mode="selector" range="{{alertTypes}}" range-key="label" value="{{alertTypeIndex}}" bindchange="onAlertTypeChange">
+        <view class="form-picker">
+          <text>{{alertTypes[alertTypeIndex].icon}} {{alertTypes[alertTypeIndex].label}}</text>
+          <text class="picker-arrow">▼</text>
+        </view>
+      </picker>
+    </view>
+
+    <view class="form-item">
+      <text class="form-label">阈值</text>
+      <input class="form-input" type="digit" placeholder="输入阈值" value="{{newAlert.thresholdValue}}" bindinput="onThresholdInput" />
+    </view>
+
+    <button class="btn-primary" bindtap="onSubmitAlert">确认创建</button>
+  </view>
+</view>

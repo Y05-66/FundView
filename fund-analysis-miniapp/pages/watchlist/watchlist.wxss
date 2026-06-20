@@ -1,0 +1,320 @@
+/* 浅色主题覆盖 */
+.theme-light {
+  --page-bg: #f5f6fa;
+  --card-bg: #ffffff;
+  --elevated-bg: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #666666;
+  --text-dim: #999999;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --input-bg: #f0f2f5;
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 120rpx;
+  background: var(--page-bg);
+  min-height: 100vh;
+}
+
+.header {
+  margin-bottom: 24rpx;
+}
+
+.refresh-btn {
+  padding: 8rpx 16rpx;
+}
+
+/* 标题栏右侧区域（排序按钮 + 刷新按钮） */
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+/* 排序按钮容器 */
+.sort-btn {
+  display: flex;
+  align-items: center;
+  gap: 4rpx;
+  padding: 8rpx 12rpx;
+  cursor: pointer;
+}
+
+/* 排序按钮文字 */
+.sort-text {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+}
+
+/* 排序箭头图标（默认半透明） */
+.sort-icon {
+  font-size: 24rpx;
+  opacity: 0.4;
+  color: var(--text-secondary);
+  transition: opacity 0.2s;
+}
+
+/* 排序箭头激活状态（高亮蓝色） */
+.sort-icon.active {
+  opacity: 1;
+  color: #4f8eff;
+}
+
+.watchlist-item {
+  margin-bottom: 8rpx;
+}
+
+.item-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16rpx;
+  padding: 8rpx 0 8rpx 0;
+  margin-top: -4rpx;
+}
+
+.action-btn {
+  font-size: 24rpx;
+  color: #4f8eff;
+  padding: 8rpx 24rpx;
+  border-radius: 8rpx;
+  background-color: rgba(79, 142, 255, 0.1);
+}
+
+.action-danger {
+  color: #f5222d;
+}
+
+/* 资产汇总卡片 */
+.summary-card {
+  background: linear-gradient(135deg, rgba(79, 142, 255, 0.1) 0%, rgba(168, 85, 247, 0.1) 100%);
+  border: 1rpx solid rgba(79, 142, 255, 0.2);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.summary-label {
+  font-size: 22rpx;
+  color: #8b8b9e;
+}
+
+.summary-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.summary-date {
+  font-size: 20rpx;
+  color: #8b8b9e;
+  margin-top: 12rpx;
+  text-align: right;
+}
+
+/* 登录提示 */
+.login-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 200rpx;
+}
+
+.prompt-icon {
+  font-size: 100rpx;
+  margin-bottom: 32rpx;
+}
+
+.prompt-text {
+  font-size: 30rpx;
+  color: var(--text-secondary);
+  margin-bottom: 48rpx;
+}
+
+.btn-primary {
+  width: 300rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  background: #4f8eff;
+  color: #fff;
+  border-radius: 40rpx;
+  font-size: 30rpx;
+  border: none;
+}
+
+/* ========== 搜索添加区域 ========== */
+/* 搜索框样式参考支付宝基金搜索的交互方式 */
+
+.search-section {
+  margin-bottom: 24rpx;
+  position: relative;
+  z-index: 10; /* 确保搜索区域在自选列表上方 */
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  background: var(--card-bg);
+  border-radius: 12rpx;
+  padding: 16rpx;
+  box-shadow: 0 2rpx 8rpx var(--shadow);
+}
+
+/* 搜索输入框容器（relative 定位，用于下拉建议框定位） */
+.search-input-wrapper {
+  flex: 1;
+  position: relative;
+}
+
+.search-input {
+  width: 100%;
+  height: 72rpx;
+  background: var(--input-bg);
+  border-radius: 8rpx;
+  padding: 0 24rpx;
+  font-size: 30rpx;
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+
+/* ========== 搜索建议下拉框 ========== */
+/* 输入时显示匹配基金，无输入时显示热门基金 */
+/* 最多显示 8 条建议，超出可滚动 */
+.suggestions-dropdown {
+  position: absolute;
+  top: calc(100% + 8rpx); /* 位于输入框下方 8rpx */
+  left: 0;
+  right: 0;
+  background: var(--card-bg);
+  border: 1rpx solid var(--border-color);
+  border-radius: 12rpx;
+  z-index: 1000; /* 确保在最顶层 */
+  max-height: 600rpx; /* 最多显示约 6 条 */
+  overflow-y: auto;
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.3);
+}
+
+/* 建议项：左侧显示基金名称和代码，右侧显示类型和添加按钮 */
+.suggestion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 24rpx;
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.suggestion-item:last-child {
+  border-bottom: none;
+}
+
+/* 点击态：浅蓝色背景 */
+.suggestion-item:active {
+  background: rgba(79, 142, 255, 0.1);
+}
+
+/* 左侧：基金名称和代码（上下排列） */
+.suggestion-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 基金名称：加粗显示，超出部分省略 */
+.suggestion-name {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 基金代码：小字灰色显示 */
+.suggestion-code {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  font-family: 'SF Mono', monospace;
+}
+
+/* 右侧：类型标签和添加按钮 */
+.suggestion-right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-left: 16rpx;
+}
+
+/* 基金类型标签 */
+.suggestion-type {
+  font-size: 20rpx;
+  color: var(--text-secondary);
+  background: var(--elevated-bg);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  white-space: nowrap;
+}
+
+/* 搜索历史 */
+.search-history {
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  font-size: 24rpx;
+  color: var(--text-secondary);
+}
+
+.history-clear {
+  color: #4f8eff;
+  font-size: 24rpx;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+}
+
+.history-icon {
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+.search-btn {
+  padding: 0 28rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  background: #4f8eff;
+  color: #fff;
+  border-radius: 8rpx;
+  font-size: 30rpx;
+  white-space: nowrap;
+}
+
+/* 下拉刷新提示 */
+.refresh-tip {
+  text-align: center;
+  padding: 16rpx;
+  margin-bottom: 16rpx;
+}

@@ -1,0 +1,12 @@
+{
+  "navigationBarTitleText": "自选基金",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "light",
+  "usingComponents": {
+    "fund-card": "../../components/fund-card/fund-card",
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty",
+    "ai-float": "../../components/ai-float/ai-float",
+    "skeleton": "../../components/skeleton/skeleton"
+  }
+}

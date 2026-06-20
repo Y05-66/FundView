@@ -1,0 +1,7 @@
+<canvas
+  canvas-id="sparkline_{{id}}"
+  id="sparkline_{{id}}"
+  type="2d"
+  class="sparkline-canvas"
+  style="width: {{width}}px; height: {{height}}px;"
+></canvas>

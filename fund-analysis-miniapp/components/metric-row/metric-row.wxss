@@ -1,0 +1,31 @@
+.metric-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid rgba(200, 200, 220, 0.04);
+}
+
+.metric-label {
+  font-size: 26rpx;
+  color: #8b8b9e;
+}
+
+.metric-value {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}

@@ -1,0 +1,192 @@
+<view class="mine-page theme-{{theme}}">
+  <!-- 用户信息 -->
+  <view class="user-card">
+    <view class="avatar" wx:if="{{isLoggedIn}}">
+      <image wx:if="{{userInfo.avatarUrl}}" class="avatar-img" src="{{userInfo.avatarUrl}}" mode="aspectFill" />
+      <text wx:else class="avatar-letter">{{userInfo.nickname ? userInfo.nickname[0] : 'U'}}</text>
+    </view>
+    <view class="avatar" wx:else>
+      <text class="avatar-letter">?</text>
+    </view>
+
+    <view class="user-info" wx:if="{{isLoggedIn}}">
+      <text class="username">{{userInfo.nickname || userInfo.username || '用户'}}</text>
+      <text class="user-id">{{userInfo.username || ''}}</text>
+    </view>
+    <view class="user-info" wx:else>
+      <text class="username">未登录</text>
+      <text class="user-id" bindtap="goLogin">点击登录 ></text>
+    </view>
+  </view>
+
+  <!-- 收益日历 -->
+  <view class="section" wx:if="{{isLoggedIn}}">
+    <view class="section-title">收益日历</view>
+    <view class="card calendar-card">
+      <!-- 日历头部：点击年月可选择 -->
+      <view class="calendar-header">
+        <picker mode="date" fields="month" value="{{calendarYear}}-{{calendarMonth < 10 ? '0' + calendarMonth : calendarMonth}}" bindchange="onDateChange">
+          <view class="calendar-title-picker">
+            <text class="calendar-title">{{calendarYear}}年{{calendarMonth}}月</text>
+            <text class="calendar-arrow">▼</text>
+          </view>
+        </picker>
+      </view>
+
+      <!-- 月度汇总 -->
+      <view class="calendar-summary">
+        <view class="summary-item">
+          <text class="summary-label">月收益</text>
+          <text class="summary-value {{monthProfitClass}}">{{monthProfit}}</text>
+        </view>
+        <view class="summary-divider"></view>
+        <view class="summary-item">
+          <text class="summary-label">月收益率</text>
+          <text class="summary-value {{monthProfitClass}}">{{monthProfitRate}}</text>
+        </view>
+      </view>
+
+      <!-- 星期标题 -->
+      <view class="calendar-weekdays">
+        <text class="weekday" wx:for="{{weekdays}}" wx:key="*this">{{item}}</text>
+      </view>
+
+      <!-- 日历网格 -->
+      <view class="calendar-grid">
+        <view class="calendar-cell {{item.cls}} {{item.empty ? 'empty' : ''}}" wx:for="{{calendarCells}}" wx:key="index">
+          <text class="cell-day">{{item.day}}</text>
+          <text class="cell-profit" wx:if="{{item.profitText}}">{{item.profitText}}</text>
+        </view>
+      </view>
+
+      <!-- 图例 -->
+      <view class="calendar-legend">
+        <view class="legend-item">
+          <view class="legend-dot rise"></view>
+          <text class="legend-text">盈利</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot fall"></view>
+          <text class="legend-text">亏损</text>
+        </view>
+        <view class="legend-item">
+          <view class="legend-dot none"></view>
+          <text class="legend-text">无数据</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 组合分析 -->
+  <view class="section" wx:if="{{isLoggedIn && watchlist.length > 0}}">
+    <view class="section-title">组合分析</view>
+    <view class="card">
+      <!-- 资产概览 -->
+      <view class="portfolio-overview">
+        <view class="overview-item">
+          <text class="overview-label">总资产</text>
+          <text class="overview-value">{{totalAsset}}</text>
+        </view>
+        <view class="overview-item">
+          <text class="overview-label">总盈亏</text>
+          <text class="overview-value {{totalProfitClass}}">{{totalProfit}}</text>
+        </view>
+      </view>
+
+      <!-- 资产配置 -->
+      <view class="allocation-section" wx:if="{{allocationData.length > 0}}">
+        <text class="sub-title">资产配置</text>
+        <view class="allocation-chart-wrap">
+          <ec-canvas id="allocationChart" canvas-id="allocationChart" ec="{{ecAllocation}}"></ec-canvas>
+        </view>
+        <view class="allocation-legend">
+          <view class="legend-item" wx:for="{{allocationData}}" wx:key="type">
+            <view class="legend-dot" style="background-color: {{item.color}}"></view>
+            <text class="legend-text">{{item.typeName}}</text>
+            <text class="legend-value">{{item.percentage}}%</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 风险指标 -->
+      <view class="risk-section" wx:if="{{portfolioRisk}}">
+        <text class="sub-title">组合风险</text>
+        <view class="risk-grid">
+          <view class="risk-item">
+            <text class="risk-label">加权收益</text>
+            <text class="risk-value {{portfolioRisk.returnClass}}">{{portfolioRisk.returnText}}</text>
+          </view>
+          <view class="risk-item">
+            <text class="risk-label">基金数量</text>
+            <text class="risk-value">{{portfolioRisk.count}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 功能菜单 -->
+  <view class="section">
+    <view class="section-title">功能</view>
+    <view class="card menu-card">
+      <view class="menu-item" bindtap="goScreener">
+        <text class="menu-icon">🔍</text>
+        <text class="menu-text">基金筛选</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="goThermometer">
+        <text class="menu-icon">🌡️</text>
+        <text class="menu-text">市场温度计</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="goAlerts" wx:if="{{isLoggedIn}}">
+        <text class="menu-icon">🔔</text>
+        <text class="menu-text">我的预警</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="goProfile" wx:if="{{isLoggedIn}}">
+        <text class="menu-icon">👤</text>
+        <text class="menu-text">个人资料</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="goLogin" wx:else>
+        <text class="menu-icon">🔑</text>
+        <text class="menu-text">登录 / 注册</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="onToggleTheme">
+        <text class="menu-icon">{{themeIcon}}</text>
+        <text class="menu-text">主题外观</text>
+        <text class="menu-value">{{themeLabel}}</text>
+        <text class="menu-arrow">></text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 服务器状态 -->
+  <view class="section">
+    <view class="section-title">服务器连接</view>
+    <view class="card">
+      <view class="info-row">
+        <text class="info-label">服务器 IP</text>
+        <text class="info-value {{serverIp ? 'text-ok' : 'text-warn'}}">{{serverIp || '未配置'}}</text>
+      </view>
+      <view class="btn-row">
+        <button class="btn btn-small btn-primary" bindtap="onAutoDiscover" loading="{{discovering}}">
+          自动搜索
+        </button>
+        <button class="btn btn-small btn-outline" bindtap="goSettings">手动配置</button>
+        <button class="btn btn-small btn-gray" bindtap="onResetServer">重置</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 退出登录 -->
+  <view class="logout-btn" bindtap="handleLogout" wx:if="{{isLoggedIn}}">退出登录</view>
+
+  <!-- 版本信息 -->
+  <view class="version">FundView v1.0</view>
+
+  <!-- AI 小精灵 -->
+  <ai-float />
+</view>

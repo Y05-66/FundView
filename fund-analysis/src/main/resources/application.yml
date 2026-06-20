@@ -1,0 +1,85 @@
+server:
+  port: 8080
+  http2:
+    enabled: true
+  servlet:
+    context-path: /
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/plain,text/css,application/javascript
+    min-response-size: 1024
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    connection-timeout: 5000
+    max-connections: 8192
+
+spring:
+  profiles:
+    active: dev
+  application:
+    name: fund-analysis
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 5MB
+      max-request-size: 5MB
+
+# MyBatis-Plus
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.fundanalysis.infrastructure.persistence.entity
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+    # 使用 Slf4j 日志实现，避免 StdOutImpl 的性能开销
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    # SQL 日志仅在 DEBUG 级别输出
+    log-prefix: com.baomidou.mybatisplus
+
+# Knife4j
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+    swagger-model-name: 基金分析系统API
+
+# JWT
+jwt:
+  secret: ${JWT_SECRET:fund-analysis-system-jwt-secret-key-2026-change-in-production}
+  expiration: 86400000  # 24 hours
+  refresh-expiration: 604800000  # 7 days
+  header: Authorization
+  prefix: "Bearer "
+
+# 基金分析系统配置
+fund:
+  analysis:
+    risk-free-rate: 0.025  # 无风险利率 2.5%
+    data-source:
+      primary: tiantian
+      fallback: eastmoney
+
+# CORS 配置（逗号分隔的允许来源）
+cors:
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}

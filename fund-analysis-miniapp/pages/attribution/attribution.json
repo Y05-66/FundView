@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "业绩归因",
+  "usingComponents": {
+    "loading": "../../components/loading/loading"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "每日涨幅榜",
+  "usingComponents": {
+    "rank-item": "../../components/rank-item/rank-item",
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty"
+  }
+}

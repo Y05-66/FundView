@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "基金对比",
+  "usingComponents": {
+    "loading": "../../components/loading/loading",
+    "empty": "../../components/empty/empty"
+  }
+}

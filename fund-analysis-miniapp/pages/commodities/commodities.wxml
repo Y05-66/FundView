@@ -1,0 +1,40 @@
+<view class="page theme-{{theme}}">
+  <!-- 分类标签 -->
+  <scroll-view scroll-x class="category-bar">
+    <view class="category-tabs">
+      <view
+        wx:for="{{categories}}" wx:key="key"
+        class="cat-tab {{activeCategory === item.key ? 'active' : ''}}"
+        bindtap="onSelectCategory" data-key="{{item.key}}">
+        {{item.name}}
+      </view>
+    </view>
+  </scroll-view>
+
+  <!-- 商品列表 -->
+  <view class="commodity-list" wx:if="{{filtered.length > 0}}">
+    <view class="commodity-item {{item.isRise ? 'rise' : 'fall'}}"
+      wx:for="{{filtered}}" wx:key="secid">
+      <view class="item-left">
+        <view class="item-name">{{item.name}}</view>
+        <view class="item-change {{item.isRise ? 'text-rise' : 'text-fall'}}">
+          涨跌额 {{item.changeAmt}}
+        </view>
+      </view>
+      <view class="item-center">
+        <view class="item-price {{item.isRise ? 'text-rise' : 'text-fall'}}">
+          {{item.price}}
+          <text class="item-unit" wx:if="{{item.unit}}">{{item.unit}}</text>
+        </view>
+      </view>
+      <view class="item-right">
+        <view class="item-badge {{item.isRise ? 'badge-rise' : 'badge-fall'}}">
+          {{item.changePctText}}
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <empty wx:if="{{!loading && filtered.length === 0}}" text="暂无数据" />
+  <loading wx:if="{{loading}}" />
+</view>

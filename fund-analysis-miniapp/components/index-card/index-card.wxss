@@ -1,0 +1,48 @@
+.index-card {
+  background-color: rgba(13, 13, 13, 0.7);
+  border-radius: 16rpx;
+  padding: 20rpx;
+  border: 1rpx solid transparent;
+}
+
+.index-card.selected {
+  border-color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.08);
+}
+
+.index-name {
+  font-size: 24rpx;
+  color: #8b8b9e;
+  display: block;
+}
+
+.index-price {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #e8e8f0;
+  display: block;
+  margin: 8rpx 0;
+}
+
+.index-change-row {
+  display: flex;
+  gap: 12rpx;
+}
+
+.index-change, .index-amt {
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}

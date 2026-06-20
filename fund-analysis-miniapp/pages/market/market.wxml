@@ -1,0 +1,35 @@
+<view class="page">
+  <view class="section-header">
+    <view class="section-title">大盘指数</view>
+    <view class="section-link" bindtap="goCommodities">大宗行情 ›</view>
+  </view>
+
+  <!-- Index cards grid -->
+  <view class="index-grid">
+    <index-card wx:for="{{indices}}" wx:key="code"
+      name="{{item.name}}" code="{{item.code}}"
+      price="{{item.price}}" changePct="{{item.changePct}}"
+      changeAmt="{{item.changeAmt}}"
+      selected="{{selectedCode === item.code}}"
+      bindselect="onSelectIndex" />
+  </view>
+
+  <!-- K-line chart -->
+  <view class="card chart-card" wx:if="{{selectedCode}}">
+    <view class="chart-header flex-between">
+      <text class="section-title">{{selectedName}}</text>
+      <view class="period-tabs">
+        <view class="period-tab {{klinePeriod === item.value ? 'active' : ''}}"
+          wx:for="{{klinePeriods}}" wx:key="value"
+          bindtap="switchKlinePeriod" data-period="{{item.value}}">
+          {{item.label}}
+        </view>
+      </view>
+    </view>
+    <view class="chart-wrap">
+      <ec-canvas id="klineChart" canvas-id="klineChart" ec="{{ecKline}}"></ec-canvas>
+    </view>
+  </view>
+
+  <loading wx:if="{{loading}}" />
+</view>

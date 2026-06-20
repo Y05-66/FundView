@@ -1,0 +1,72 @@
+.banner {
+  background: linear-gradient(135deg, rgba(79, 142, 255, 0.12), rgba(168, 85, 247, 0.08));
+  border-radius: 16rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.banner-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+
+.estimate-tag {
+  font-size: 20rpx;
+  color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.2);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+}
+
+.actual-tag {
+  color: #52c41a;
+  background-color: rgba(82, 196, 26, 0.2);
+}
+
+.update-time {
+  font-size: 22rpx;
+  color: #555555;
+}
+
+.banner-body {
+  display: flex;
+  align-items: center;
+  gap: 48rpx;
+}
+
+.return-col, .nav-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.return-value {
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.nav-value {
+  font-size: 36rpx;
+  font-weight: 600;
+  color: #e8e8f0;
+}
+
+.return-label, .nav-label {
+  font-size: 22rpx;
+  color: #8b8b9e;
+  margin-top: 4rpx;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}

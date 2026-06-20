@@ -1,0 +1,58 @@
+# === Maven ===
+target/
+*.jar
+*.war
+*.class
+
+# === Node.js ===
+node_modules/
+dist/
+.npm
+*.tgz
+
+# === IDE ===
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.project
+.classpath
+.settings/
+
+# === 环境变量 ===
+.env
+.env.local
+.env.*.local
+
+# === 日志 ===
+*.log
+logs/
+
+# === 上传文件 ===
+uploads/
+
+# === 操作系统 ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# === Nginx 二进制文件 ===
+fund-analysis/nginx/nginx-1.26.2/nginx.exe
+fund-analysis/nginx/nginx-1.26.2/*.exe
+
+# === 数据库 ===
+*.sql.bak
+*.db
+
+# === Redis ===
+dump.rdb
+
+# === 小程序 ===
+fund-analysis-miniapp/node_modules/
+fund-analysis-miniapp/.miniprogram/
+
+# === 其他 ===
+*.swp
+*.swo
+*~

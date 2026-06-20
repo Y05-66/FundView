@@ -1,0 +1,200 @@
+/* ====== 默认主题：深色 ====== */
+page {
+  --page-bg: #000000;
+  --card-bg: rgba(13, 13, 13, 0.7);
+  --elevated-bg: #141414;
+  --text-primary: #e8e8f0;
+  --text-secondary: #8b8b9e;
+  --text-dim: #555555;
+  --border-color: rgba(200, 200, 220, 0.06);
+  --input-bg: #141414;
+  --nav-bg: #0a0a0a;
+  --shadow: rgba(0, 0, 0, 0.05);
+
+  background-color: var(--page-bg);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+/* ====== 浅色主题 ====== */
+page.theme-light {
+  --page-bg: #f5f6fa;
+  --card-bg: #ffffff;
+  --elevated-bg: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #666666;
+  --text-dim: #999999;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --input-bg: #f0f2f5;
+  --nav-bg: #ffffff;
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+/* ====== 涨跌颜色（通用） ====== */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+.text-flat {
+  color: #8b8b9e;
+}
+
+/* ====== 背景 ====== */
+.bg-primary {
+  background-color: var(--page-bg);
+}
+
+.bg-surface {
+  background-color: var(--card-bg);
+}
+
+.bg-elevated {
+  background-color: var(--elevated-bg);
+}
+
+/* ====== 文字 ====== */
+.text-primary {
+  color: var(--text-primary);
+}
+
+.text-secondary {
+  color: var(--text-secondary);
+}
+
+.text-dim {
+  color: var(--text-dim);
+}
+
+/* ====== 强调色 ====== */
+.text-accent {
+  color: #4f8eff;
+}
+
+/* ====== 边框 ====== */
+.border-primary {
+  border: 1rpx solid var(--border-color);
+}
+
+/* ====== 卡片 ====== */
+.card {
+  background-color: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+/* ====== 标签 ====== */
+.tag {
+  display: inline-block;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  margin-right: 8rpx;
+}
+
+.tag-blue {
+  background-color: rgba(79, 142, 255, 0.15);
+  color: #4f8eff;
+}
+
+.tag-purple {
+  background-color: rgba(168, 85, 247, 0.15);
+  color: #a855f7;
+}
+
+.tag-rise {
+  background-color: rgba(245, 34, 45, 0.15);
+  color: #f5222d;
+}
+
+.tag-fall {
+  background-color: rgba(82, 196, 26, 0.15);
+  color: #52c41a;
+}
+
+/* ====== 评级颜色 ====== */
+.grade-aaa { color: #f5222d; }
+.grade-aa { color: #fa8c16; }
+.grade-a { color: #fadb14; }
+.grade-bbb { color: #4f8eff; }
+.grade-bb { color: #8b8b9e; }
+.grade-b { color: #555555; }
+
+/* ====== 按钮 ====== */
+.btn-primary {
+  background-color: #4f8eff;
+  color: #ffffff;
+  border-radius: 12rpx;
+  padding: 16rpx 32rpx;
+  text-align: center;
+  font-size: 28rpx;
+}
+
+.btn-outline {
+  background-color: transparent;
+  color: #4f8eff;
+  border: 1rpx solid #4f8eff;
+  border-radius: 12rpx;
+  padding: 16rpx 32rpx;
+  text-align: center;
+  font-size: 28rpx;
+}
+
+.btn-danger {
+  background-color: transparent;
+  color: #f5222d;
+  border: 1rpx solid #f5222d;
+  border-radius: 12rpx;
+  padding: 16rpx 32rpx;
+  text-align: center;
+  font-size: 28rpx;
+}
+
+/* ====== Flex ====== */
+.flex-row { display: flex; flex-direction: row; align-items: center; }
+.flex-col { display: flex; flex-direction: column; }
+.flex-between { display: flex; justify-content: space-between; align-items: center; }
+.flex-wrap { flex-wrap: wrap; }
+.flex-1 { flex: 1; }
+
+/* ====== 间距 ====== */
+.mt-sm { margin-top: 8rpx; }
+.mt-md { margin-top: 16rpx; }
+.mt-lg { margin-top: 24rpx; }
+.mb-sm { margin-bottom: 8rpx; }
+.mb-md { margin-bottom: 16rpx; }
+.mb-lg { margin-bottom: 24rpx; }
+.ml-sm { margin-left: 8rpx; }
+.mr-sm { margin-right: 8rpx; }
+.p-sm { padding: 8rpx; }
+.p-md { padding: 16rpx; }
+.p-lg { padding: 24rpx; }
+
+/* ====== 段落 ====== */
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 16rpx;
+}
+
+/* ====== 输入框 ====== */
+.input {
+  background-color: var(--input-bg);
+  border: 1rpx solid var(--border-color);
+  border-radius: 12rpx;
+  padding: 16rpx 20rpx;
+  color: var(--text-primary);
+  font-size: 28rpx;
+}
+
+/* ====== 隐藏滚动条 ====== */
+::-webkit-scrollbar {
+  display: none;
+}

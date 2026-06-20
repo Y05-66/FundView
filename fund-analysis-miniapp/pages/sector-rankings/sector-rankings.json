@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "板块排名",
+  "usingComponents": {
+    "sector-card": "../../components/sector-card/sector-card",
+    "loading": "../../components/loading/loading"
+  }
+}

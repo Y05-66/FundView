@@ -1,0 +1,68 @@
+{
+  "darkmode": false,
+  "pages": [
+    "pages/index/index",
+    "pages/watchlist/watchlist",
+    "pages/rankings/rankings",
+    "pages/mine/mine",
+    "pages/fund-detail/fund-detail",
+    "pages/daily-leaderboard/daily-leaderboard",
+    "pages/sector-rankings/sector-rankings",
+    "pages/commodities/commodities",
+    "pages/health-score/health-score",
+    "pages/login/login",
+    "pages/register/register",
+    "pages/profile/profile",
+    "pages/settings/settings",
+    "pages/ai-chat/ai-chat",
+    "pages/dca-calculator/dca-calculator",
+    "pages/screener/screener",
+    "pages/style-drift/style-drift",
+    "pages/fund-diagnosis/fund-diagnosis",
+    "pages/manager-profile/manager-profile",
+    "pages/attribution/attribution",
+    "pages/penetration/penetration",
+    "pages/thermometer/thermometer",
+    "pages/alerts/alerts"
+  ],
+  "tabBar": {
+    "color": "#8b8b9e",
+    "selectedColor": "#4f8eff",
+    "backgroundColor": "#0a0a0a",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "基金",
+        "iconPath": "assets/icons/fund.png",
+        "selectedIconPath": "assets/icons/fund-active.png"
+      },
+      {
+        "pagePath": "pages/watchlist/watchlist",
+        "text": "自选",
+        "iconPath": "assets/icons/star.png",
+        "selectedIconPath": "assets/icons/star-active.png"
+      },
+      {
+        "pagePath": "pages/rankings/rankings",
+        "text": "排行",
+        "iconPath": "assets/icons/rank.png",
+        "selectedIconPath": "assets/icons/rank-active.png"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的",
+        "iconPath": "assets/icons/user.png",
+        "selectedIconPath": "assets/icons/user-active.png"
+      }
+    ]
+  },
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#0a0a0a",
+    "navigationBarTitleText": "FundView",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#000000"
+  },
+  "sitemapLocation": "sitemap.json"
+}

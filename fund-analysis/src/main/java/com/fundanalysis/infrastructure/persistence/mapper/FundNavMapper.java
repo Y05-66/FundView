@@ -1,0 +1,153 @@
+package com.fundanalysis.infrastructure.persistence.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.fundanalysis.infrastructure.persistence.entity.FundNavEntity;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 基金净值 Mapper 接口
+ * <p>提供对 fund_nav 表的 CRUD 操作及自定义查询（排行、周期收益等），继承 MyBatis-Plus 的 BaseMapper</p>
+ */
+@Mapper
+public interface FundNavMapper extends BaseMapper<FundNavEntity> {
+
+    @Select("""
+            <script>
+            SELECT latest.fund_code AS fundCode, fi.fund_name AS fundName, fi.fund_type AS fundType,
+                   latest.daily_return AS periodReturn
+            FROM fund_nav latest
+            INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
+            WHERE latest.daily_return IS NOT NULL
+              AND latest.nav_date = #{navDate}
+              AND latest.is_estimate = 0
+            <if test="fundType != null">
+              AND fi.fund_type = #{fundType}
+            </if>
+            <choose>
+              <when test="sortOrder == 'asc'">
+                ORDER BY latest.daily_return ASC
+              </when>
+              <otherwise>
+                ORDER BY latest.daily_return DESC
+              </otherwise>
+            </choose>
+            LIMIT #{offset}, #{limit}
+            </script>
+            """)
+    List<Map<String, Object>> rankByDailyReturn(@Param("navDate") String navDate,
+                                                  @Param("fundType") Integer fundType,
+                                                  @Param("sortOrder") String sortOrder,
+                                                  @Param("offset") int offset,
+                                                  @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT latest.fund_code AS fundCode, fi.fund_name AS fundName, fi.fund_type AS fundType,
+                   (latest.unit_nav - prev.unit_nav) / prev.unit_nav * 100 AS periodReturn
+            FROM fund_nav latest
+            INNER JOIN (
+                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav GROUP BY fund_code
+            ) lm ON latest.fund_code = lm.fund_code AND latest.nav_date = lm.max_date
+            INNER JOIN fund_nav prev ON latest.fund_code = prev.fund_code
+            INNER JOIN (
+                SELECT fund_code, MAX(nav_date) AS target_date FROM fund_nav
+                WHERE nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+                GROUP BY fund_code
+            ) pt ON prev.fund_code = pt.fund_code AND prev.nav_date = pt.target_date
+            INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
+            WHERE prev.unit_nav > 0
+            <if test="fundType != null">
+              AND fi.fund_type = #{fundType}
+            </if>
+            ORDER BY periodReturn DESC
+            LIMIT #{offset}, #{limit}
+            </script>
+            """)
+    List<Map<String, Object>> rankByPeriodReturn(@Param("days") int days,
+                                                  @Param("fundType") Integer fundType,
+                                                  @Param("offset") int offset,
+                                                  @Param("limit") int limit);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM fund_nav latest
+            INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
+            WHERE latest.daily_return IS NOT NULL
+              AND latest.nav_date = #{navDate}
+              AND latest.is_estimate = 0
+            <if test="fundType != null">
+              AND fi.fund_type = #{fundType}
+            </if>
+            </script>
+            """)
+    long countByDailyReturn(@Param("navDate") String navDate, @Param("fundType") Integer fundType);
+
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM fund_nav latest
+            INNER JOIN (
+                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav GROUP BY fund_code
+            ) lm ON latest.fund_code = lm.fund_code AND latest.nav_date = lm.max_date
+            INNER JOIN fund_nav prev ON latest.fund_code = prev.fund_code
+            INNER JOIN (
+                SELECT fund_code, MAX(nav_date) AS target_date FROM fund_nav
+                WHERE nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+                GROUP BY fund_code
+            ) pt ON prev.fund_code = pt.fund_code AND prev.nav_date = pt.target_date
+            INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
+            WHERE prev.unit_nav > 0
+            <if test="fundType != null">
+              AND fi.fund_type = #{fundType}
+            </if>
+            </script>
+            """)
+    long countByPeriodReturn(@Param("days") int days, @Param("fundType") Integer fundType);
+
+    @Select("""
+            <script>
+            SELECT latest.fund_code AS fundCode,
+                   CASE WHEN w1.unit_nav IS NOT NULL AND w1.unit_nav > 0
+                        THEN (latest.unit_nav - w1.unit_nav) / w1.unit_nav * 100
+                        ELSE NULL END AS return1w,
+                   CASE WHEN m1.unit_nav IS NOT NULL AND m1.unit_nav > 0
+                        THEN (latest.unit_nav - m1.unit_nav) / m1.unit_nav * 100
+                        ELSE NULL END AS return1m,
+                   CASE WHEN y1.unit_nav IS NOT NULL AND y1.unit_nav > 0
+                        THEN (latest.unit_nav - y1.unit_nav) / y1.unit_nav * 100
+                        ELSE NULL END AS return1y
+            FROM fund_nav latest
+            INNER JOIN (
+                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav
+                WHERE unit_nav IS NOT NULL AND fund_code IN
+                <foreach item="code" collection="codes" open="(" separator="," close=")">
+                    #{code}
+                </foreach>
+                GROUP BY fund_code
+            ) lm ON latest.fund_code = lm.fund_code AND latest.nav_date = lm.max_date
+            LEFT JOIN fund_nav w1 ON latest.fund_code = w1.fund_code
+                AND w1.nav_date = (
+                    SELECT MAX(nav_date) FROM fund_nav
+                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+                )
+            LEFT JOIN fund_nav m1 ON latest.fund_code = m1.fund_code
+                AND m1.nav_date = (
+                    SELECT MAX(nav_date) FROM fund_nav
+                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+                )
+            LEFT JOIN fund_nav y1 ON latest.fund_code = y1.fund_code
+                AND y1.nav_date = (
+                    SELECT MAX(nav_date) FROM fund_nav
+                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 365 DAY)
+                )
+            </script>
+            """)
+    List<Map<String, Object>> getPeriodReturnsByFundCodes(@Param("codes") List<String> codes);
+}

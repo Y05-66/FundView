@@ -1,0 +1,482 @@
+/* 深色主题（默认） */
+.mine-page {
+  min-height: 100vh;
+  padding: 20rpx;
+  background: var(--page-bg);
+}
+
+/* 浅色主题覆盖 */
+.mine-page.theme-light {
+  --page-bg: #f5f6fa;
+  --card-bg: #ffffff;
+  --elevated-bg: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #666666;
+  --text-dim: #999999;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --input-bg: #f0f2f5;
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+.user-card {
+  display: flex;
+  align-items: center;
+  background: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 40rpx 30rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 2rpx 12rpx var(--shadow);
+}
+
+.avatar {
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 50rpx;
+  background: linear-gradient(135deg, #4f8eff, #a855f7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 24rpx;
+  overflow: hidden;
+}
+
+.avatar-img {
+  width: 100rpx;
+  height: 100rpx;
+  border-radius: 50rpx;
+}
+
+.avatar-letter {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #fff;
+}
+
+.user-info {
+  flex: 1;
+}
+
+.username {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.user-id {
+  display: block;
+  font-size: 24rpx;
+  color: var(--text-dim);
+  margin-top: 8rpx;
+}
+
+.section {
+  margin-bottom: 20rpx;
+}
+
+.section-title {
+  font-size: 26rpx;
+  color: var(--text-secondary);
+  padding: 16rpx 10rpx 8rpx;
+}
+
+.card {
+  background: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 30rpx;
+  box-shadow: 0 2rpx 12rpx var(--shadow);
+}
+
+.info-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.info-label {
+  font-size: 28rpx;
+  color: var(--text-secondary);
+}
+
+.info-value {
+  font-size: 28rpx;
+  font-weight: 500;
+  font-family: 'SF Mono', monospace;
+}
+
+.text-ok { color: #52c41a; }
+.text-warn { color: #faad14; }
+
+.btn-row {
+  display: flex;
+  gap: 16rpx;
+}
+
+.btn {
+  flex: 1;
+  height: 72rpx;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  line-height: 1;
+}
+
+.btn-small { height: 64rpx; font-size: 24rpx; }
+.btn-primary { background: #4f8eff; color: #fff; }
+.btn-outline { background: transparent; color: #4f8eff; border: 2rpx solid #4f8eff; }
+.btn-gray { background: var(--elevated-bg); color: var(--text-secondary); }
+
+.menu-card { padding: 0; }
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  padding: 30rpx;
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.menu-item:last-child { border-bottom: none; }
+
+.menu-icon {
+  font-size: 36rpx;
+  margin-right: 20rpx;
+}
+
+.menu-text {
+  flex: 1;
+  font-size: 28rpx;
+  color: var(--text-primary);
+}
+
+.menu-value {
+  font-size: 26rpx;
+  color: var(--text-secondary);
+  margin-right: 12rpx;
+}
+
+.menu-arrow {
+  color: var(--text-dim);
+  font-size: 28rpx;
+}
+
+.logout-btn {
+  margin-top: 40rpx;
+  background: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 30rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #ff4d4f;
+  box-shadow: 0 2rpx 12rpx var(--shadow);
+}
+
+.version {
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--text-dim);
+  margin-top: 40rpx;
+  padding-bottom: 40rpx;
+}
+
+/* ========== 收益日历 ========== */
+.calendar-card {
+  padding: 24rpx;
+}
+
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20rpx;
+}
+
+.calendar-title-picker {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 8rpx 24rpx;
+  background: var(--elevated-bg);
+  border-radius: 12rpx;
+}
+
+.calendar-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.calendar-arrow {
+  font-size: 20rpx;
+  color: var(--text-secondary);
+}
+
+/* 月度汇总 */
+.calendar-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40rpx;
+  padding: 20rpx 0;
+  margin-bottom: 20rpx;
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.summary-label {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.summary-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', monospace;
+}
+
+.summary-divider {
+  width: 1rpx;
+  height: 48rpx;
+  background: var(--border-color);
+}
+
+/* 星期标题 */
+.calendar-weekdays {
+  display: flex;
+  margin-bottom: 8rpx;
+}
+
+.weekday {
+  flex: 1;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  padding: 8rpx 0;
+  font-weight: 500;
+}
+
+/* 日历网格 */
+.calendar-grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.calendar-cell {
+  width: calc(100% / 7);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx 4rpx;
+  min-height: 80rpx;
+  border-radius: 8rpx;
+  margin-bottom: 4rpx;
+  box-sizing: border-box;
+}
+
+.calendar-cell.empty {
+  background: transparent;
+}
+
+.calendar-cell.none {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.calendar-cell.rise {
+  background: rgba(245, 34, 45, 0.08);
+}
+
+.calendar-cell.fall {
+  background: rgba(82, 196, 26, 0.08);
+}
+
+.cell-day {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.calendar-cell.rise .cell-day {
+  color: #f5222d;
+}
+
+.calendar-cell.fall .cell-day {
+  color: #52c41a;
+}
+
+.cell-profit {
+  font-size: 18rpx;
+  font-weight: 600;
+  font-family: 'SF Mono', monospace;
+  line-height: 1;
+  margin-top: 4rpx;
+}
+
+.calendar-cell.rise .cell-profit {
+  color: #f5222d;
+}
+
+.calendar-cell.fall .cell-profit {
+  color: #52c41a;
+}
+
+/* 图例 */
+.calendar-legend {
+  display: flex;
+  justify-content: center;
+  gap: 32rpx;
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--border-color);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.legend-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 4rpx;
+}
+
+.legend-dot.rise {
+  background: rgba(245, 34, 45, 0.3);
+}
+
+.legend-dot.fall {
+  background: rgba(82, 196, 26, 0.3);
+}
+
+.legend-dot.none {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.legend-text {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+/* 组合分析 */
+.portfolio-overview {
+  display: flex;
+  gap: 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.overview-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 20rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 12rpx;
+}
+
+.overview-label {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.overview-value {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text-primary, #e8e8f0);
+  font-family: 'SF Mono', monospace;
+}
+
+.allocation-section,
+.risk-section {
+  margin-top: 24rpx;
+}
+
+.sub-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+  margin-bottom: 16rpx;
+  display: block;
+}
+
+.allocation-chart-wrap {
+  height: 250rpx;
+  margin-bottom: 16rpx;
+}
+
+.allocation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.allocation-legend .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.allocation-legend .legend-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+}
+
+.allocation-legend .legend-text {
+  font-size: 22rpx;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.allocation-legend .legend-value {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+  font-family: 'SF Mono', monospace;
+}
+
+.risk-grid {
+  display: flex;
+  gap: 24rpx;
+}
+
+.risk-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 16rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 8rpx;
+  text-align: center;
+}
+
+.risk-label {
+  font-size: 20rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.risk-value {
+  font-size: 28rpx;
+  font-weight: 600;
+  font-family: 'SF Mono', monospace;
+}

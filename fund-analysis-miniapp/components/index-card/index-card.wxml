@@ -1,0 +1,8 @@
+<view class="index-card {{selected ? 'selected' : ''}}" bindtap="onTap">
+  <text class="index-name">{{name}}</text>
+  <text class="index-price">{{price}}</text>
+  <view class="index-change-row">
+    <text class="index-change {{changeClass}}">{{changeText}}</text>
+    <text class="index-amt {{changeClass}}">{{amtText}}</text>
+  </view>
+</view>

@@ -1,0 +1,124 @@
+<view class="page theme-{{theme}}">
+  <!-- 侧边栏遮罩 -->
+  <view class="sidebar-mask {{showSidebar ? 'show' : ''}}" bindtap="closeSidebar"></view>
+
+  <!-- 左侧边栏 -->
+  <view class="sidebar {{showSidebar ? 'show' : ''}}">
+    <view class="sidebar-header">
+      <text class="sidebar-title">对话列表</text>
+      <view class="sidebar-add" bindtap="newSession">
+        <text>＋</text>
+      </view>
+    </view>
+    <scroll-view class="sidebar-sessions" scroll-y enhanced show-scrollbar="{{false}}">
+      <view
+        wx:for="{{sessions}}"
+        wx:key="id"
+        class="sidebar-item {{item.id === currentSessionId ? 'active' : ''}}"
+        bindtap="switchSession"
+        data-id="{{item.id}}"
+      >
+        <view class="sidebar-item-info">
+          <text class="sidebar-item-name">{{item.name}}</text>
+          <text class="sidebar-item-time">{{item.timeText}}</text>
+        </view>
+        <view
+          wx:if="{{item.id !== 'default'}}"
+          class="sidebar-item-delete"
+          catchtap="deleteSession"
+          data-id="{{item.id}}"
+        >×</view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 头部操作栏 -->
+  <view class="header-bar">
+    <view class="header-left" bindtap="openSidebar">
+      <text class="header-icon">🚀</text>
+      <text class="header-title">{{currentSessionName}}</text>
+      <text class="header-arrow">▶</text>
+    </view>
+    <view class="header-right">
+      <view class="header-btn" bindtap="clearCurrentChat" title="清空对话">
+        <text>🗑</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 消息列表 -->
+  <scroll-view
+    class="chat-messages"
+    scroll-y
+    scroll-into-view="{{scrollToId}}"
+    scroll-with-animation
+    enhanced
+    show-scrollbar="{{false}}"
+    bindscroll="onScroll"
+  >
+    <!-- 欢迎消息 -->
+    <view wx:if="{{messages.length === 0}}" class="welcome-section">
+      <view class="welcome-icon">🚀</view>
+      <view class="welcome-title">你好！我是 AI 基金助手</view>
+      <view class="welcome-desc">我可以帮你分析基金、解答投资问题</view>
+      <view class="quick-questions">
+        <view
+          wx:for="{{quickQuestions}}"
+          wx:key="index"
+          class="quick-question"
+          bindtap="onQuickQuestion"
+          data-question="{{item}}"
+        >
+          {{item}}
+        </view>
+      </view>
+    </view>
+
+    <!-- 消息列表 -->
+    <view
+      wx:for="{{messages}}"
+      wx:key="index"
+      id="msg-{{index}}"
+      class="message-item {{item.role === 'user' ? 'message-user' : 'message-ai'}}"
+    >
+      <view class="message-bubble {{item.streaming ? 'streaming' : ''}}">
+        <text class="message-text">{{item.content}}</text>
+        <text wx:if="{{item.streaming}}" class="cursor">|</text>
+      </view>
+    </view>
+
+    <!-- 加载状态 -->
+    <view wx:if="{{loading && !streamingIndex}}" class="message-item message-ai">
+      <view class="message-bubble loading-bubble">
+        <view class="dot"></view>
+        <view class="dot"></view>
+        <view class="dot"></view>
+      </view>
+    </view>
+
+    <!-- 底部占位 -->
+    <view class="bottom-placeholder"></view>
+  </scroll-view>
+
+  <!-- 输入区域 -->
+  <view class="chat-input">
+    <view class="input-wrapper">
+      <input
+        class="input-field"
+        value="{{inputText}}"
+        placeholder="输入你的问题..."
+        placeholder-class="input-placeholder"
+        bindinput="onInput"
+        bindconfirm="onSend"
+        confirm-type="send"
+        disabled="{{loading}}"
+      />
+      <view
+        class="send-btn {{!inputText || loading ? 'disabled' : ''}}"
+        bindtap="onSend"
+      >
+        <text>发送</text>
+      </view>
+    </view>
+  </view>
+</view>

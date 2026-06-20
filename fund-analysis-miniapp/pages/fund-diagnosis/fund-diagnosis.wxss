@@ -1,0 +1,309 @@
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 40rpx;
+  background: var(--page-bg);
+  min-height: 100vh;
+}
+
+.card {
+  background: var(--card-bg, rgba(13, 13, 13, 0.7));
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.section-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+  margin-bottom: 20rpx;
+}
+
+/* 基金信息头 */
+.fund-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.fund-info {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+}
+
+.fund-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.fund-code {
+  font-size: 24rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.fund-type-tag {
+  font-size: 22rpx;
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.1);
+  padding: 6rpx 16rpx;
+  border-radius: 8rpx;
+}
+
+/* 总分概览 */
+.score-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 40rpx 24rpx;
+}
+
+.score-wrap {
+  margin-bottom: 24rpx;
+}
+
+.grade-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.grade-text {
+  font-size: 48rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', monospace;
+}
+
+.grade-desc {
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+  text-align: center;
+}
+
+/* 六维评分 */
+.dimension-list {
+  margin-top: 8rpx;
+}
+
+.dimension-item {
+  margin-bottom: 28rpx;
+}
+
+.dimension-item:last-child {
+  margin-bottom: 0;
+}
+
+.dim-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.dim-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.dim-icon {
+  font-size: 28rpx;
+}
+
+.dim-name {
+  font-size: 28rpx;
+  color: var(--text-primary, #e8e8f0);
+  font-weight: 500;
+}
+
+.dim-right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.dim-weight {
+  font-size: 22rpx;
+  color: var(--text-dim, #555);
+}
+
+.dim-score {
+  font-size: 34rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', monospace;
+}
+
+.score-excellent {
+  color: #f5222d;
+}
+
+.score-good {
+  color: #fa8c16;
+}
+
+.score-medium {
+  color: #fadb14;
+}
+
+.score-low {
+  color: #555555;
+}
+
+.dim-bar-bg {
+  height: 12rpx;
+  background-color: rgba(200, 200, 220, 0.06);
+  border-radius: 6rpx;
+  overflow: hidden;
+  margin-bottom: 8rpx;
+}
+
+.dim-bar-fill {
+  height: 100%;
+  border-radius: 6rpx;
+  transition: width 0.5s ease;
+}
+
+.dim-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dim-desc {
+  font-size: 22rpx;
+  color: var(--text-dim, #555);
+  flex: 1;
+  margin-right: 12rpx;
+}
+
+.dim-level {
+  font-size: 22rpx;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 优劣势 */
+.sw-section {
+  margin-bottom: 24rpx;
+}
+
+.sw-section:last-child {
+  margin-bottom: 0;
+}
+
+.sw-header {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-bottom: 12rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.sw-strength {
+  color: #52c41a;
+}
+
+.sw-weakness {
+  color: #f5222d;
+}
+
+.sw-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+}
+
+.sw-dot-green {
+  background: #52c41a;
+}
+
+.sw-dot-red {
+  background: #f5222d;
+}
+
+.sw-list {
+  padding-left: 8rpx;
+}
+
+.sw-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10rpx;
+  margin-bottom: 10rpx;
+}
+
+.sw-bullet {
+  font-size: 26rpx;
+  font-weight: 700;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.sw-bullet-green {
+  color: #52c41a;
+}
+
+.sw-bullet-red {
+  color: #f5222d;
+}
+
+.sw-text {
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+  line-height: 1.4;
+}
+
+/* 关键指标 */
+.metrics-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+
+.metric-item {
+  flex: 1;
+  min-width: 42%;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  padding: 16rpx;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 10rpx;
+}
+
+.metric-label {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.metric-value {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: var(--text-primary, #e8e8f0);
+  font-family: 'SF Mono', monospace;
+}
+
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}
+
+/* 投资建议 */
+.suggestion-box {
+  padding: 20rpx;
+  background: rgba(79, 142, 255, 0.04);
+  border-radius: 12rpx;
+  border: 1rpx solid rgba(79, 142, 255, 0.1);
+}
+
+.suggestion-box text {
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+  line-height: 1.8;
+}

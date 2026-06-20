@@ -1,0 +1,225 @@
+/* 浅色主题覆盖 */
+.theme-light {
+  --page-bg: #f5f6fa;
+  --card-bg: #ffffff;
+  --elevated-bg: #ffffff;
+  --text-primary: #1a1a2e;
+  --text-secondary: #666666;
+  --text-dim: #999999;
+  --border-color: rgba(0, 0, 0, 0.08);
+  --input-bg: #f0f2f5;
+  --shadow: rgba(0, 0, 0, 0.08);
+}
+
+.page {
+  padding: 16rpx 24rpx;
+  padding-bottom: 120rpx;
+  background: var(--page-bg);
+  min-height: 100vh;
+}
+
+/* ========== 搜索添加区域 ========== */
+/* 搜索框样式参考自选板块的搜索框 */
+
+.search-section {
+  margin-bottom: 24rpx;
+  position: relative;
+  z-index: 10; /* 确保搜索区域在列表上方 */
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  background: var(--card-bg);
+  border-radius: 12rpx;
+  padding: 16rpx;
+  box-shadow: 0 2rpx 8rpx var(--shadow);
+}
+
+/* 搜索输入框容器（relative 定位，用于下拉建议框定位） */
+.search-input-wrapper {
+  flex: 1;
+  position: relative;
+}
+
+.search-input {
+  width: 100%;
+  height: 72rpx;
+  background: var(--input-bg);
+  border-radius: 8rpx;
+  padding: 0 24rpx;
+  font-size: 30rpx;
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+
+/* ========== 搜索建议下拉框 ========== */
+/* 输入时显示匹配基金，无输入时显示热门基金 */
+/* 最多显示 8 条建议，超出可滚动 */
+.suggestions-dropdown {
+  position: absolute;
+  top: calc(100% + 8rpx); /* 位于输入框下方 8rpx */
+  left: 0;
+  right: 0;
+  background: var(--card-bg);
+  border: 1rpx solid var(--border-color);
+  border-radius: 12rpx;
+  z-index: 1000; /* 确保在最顶层 */
+  max-height: 600rpx; /* 最多显示约 6 条 */
+  overflow-y: auto;
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.3);
+}
+
+/* 建议项：左侧显示基金名称和代码，右侧显示类型 */
+.suggestion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 24rpx;
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.suggestion-item:last-child {
+  border-bottom: none;
+}
+
+/* 点击态：浅蓝色背景 */
+.suggestion-item:active {
+  background: rgba(79, 142, 255, 0.1);
+}
+
+/* 左侧：基金名称和代码（上下排列） */
+.suggestion-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+/* 基金名称：加粗显示，超出部分省略 */
+.suggestion-name {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 基金代码：小字灰色显示 */
+.suggestion-code {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+  font-family: 'SF Mono', monospace;
+}
+
+/* 右侧：类型标签 */
+.suggestion-right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-left: 16rpx;
+}
+
+/* 基金类型标签 */
+.suggestion-type {
+  font-size: 20rpx;
+  color: var(--text-secondary);
+  background: var(--elevated-bg);
+  padding: 4rpx 12rpx;
+  border-radius: 6rpx;
+  white-space: nowrap;
+}
+
+/* 搜索历史 */
+.search-history {
+  border-bottom: 1rpx solid var(--border-color);
+}
+
+.history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16rpx 24rpx;
+  font-size: 24rpx;
+  color: var(--text-secondary);
+}
+
+.history-clear {
+  color: #4f8eff;
+  font-size: 24rpx;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+}
+
+.history-icon {
+  font-size: 28rpx;
+  margin-right: 12rpx;
+}
+
+.search-btn {
+  padding: 0 28rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  background: #4f8eff;
+  color: #fff;
+  border-radius: 8rpx;
+  font-size: 30rpx;
+  white-space: nowrap;
+}
+
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12rpx;
+  margin-bottom: 24rpx;
+}
+
+.category-item {
+  background-color: var(--card-bg, rgba(13, 13, 13, 0.7));
+  border-radius: 12rpx;
+  padding: 16rpx 8rpx;
+  text-align: center;
+  border: 1rpx solid transparent;
+}
+
+.category-item.active {
+  border-color: #4f8eff;
+  background-color: rgba(79, 142, 255, 0.1);
+}
+
+.category-name {
+  font-size: 24rpx;
+  color: var(--text-primary, #e8e8f0);
+  display: block;
+}
+
+.category-count {
+  font-size: 20rpx;
+  color: var(--text-secondary, #8b8b9e);
+  display: block;
+  margin-top: 4rpx;
+}
+
+.panel-spacer {
+  height: 90rpx;
+}
+
+.load-more {
+  text-align: center;
+  padding: 24rpx;
+  font-size: 26rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.no-more {
+  text-align: center;
+  padding: 24rpx;
+  font-size: 24rpx;
+  color: var(--text-dim, #555555);
+}

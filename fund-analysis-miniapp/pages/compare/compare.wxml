@@ -1,0 +1,58 @@
+<view class="page">
+  <!-- Input area -->
+  <view class="card input-card">
+    <view class="section-title">添加基金代码 (2-5只)</view>
+    <view class="code-tags">
+      <view class="code-tag" wx:for="{{fundCodes}}" wx:key="*this">
+        {{item}}
+        <text class="tag-remove" bindtap="removeCode" data-index="{{index}}">x</text>
+      </view>
+    </view>
+    <view class="input-row" wx:if="{{fundCodes.length < 5}}">
+      <input class="input" placeholder="输入基金代码" placeholder-class="placeholder"
+        value="{{inputValue}}" bindinput="onInput" bindconfirm="addCode" />
+      <view class="btn-primary" bindtap="addCode">添加</view>
+    </view>
+    <view class="btn-primary compare-btn" bindtap="handleCompare" wx:if="{{fundCodes.length >= 2}}">
+      开始对比 ({{fundCodes.length}}只)
+    </view>
+  </view>
+
+  <loading wx:if="{{loading}}" />
+
+  <!-- Results -->
+  <view wx:if="{{compareResult}}">
+    <!-- Performance table -->
+    <view class="card">
+      <view class="section-title">业绩对比</view>
+      <scroll-view scroll-x class="perf-table">
+        <view class="perf-header">
+          <text class="perf-label">基金</text>
+          <text class="perf-val" wx:for="{{compareResult.funds}}" wx:key="fundCode">{{item.fundCode}}</text>
+        </view>
+        <view class="perf-row" wx:for="{{perfRows}}" wx:key="label">
+          <text class="perf-label">{{item.label}}</text>
+          <text class="perf-val {{item.classes[i]}}" wx:for="{{item.values}}" wx:for-item="val" wx:for-index="i" wx:key="*this">{{val}}</text>
+        </view>
+      </scroll-view>
+    </view>
+
+    <!-- Risk radar -->
+    <view class="card">
+      <view class="section-title">风险指标对比</view>
+      <view class="chart-wrap">
+        <ec-canvas id="riskRadar" canvas-id="riskRadar" ec="{{ecRisk}}"></ec-canvas>
+      </view>
+    </view>
+
+    <!-- Health radar -->
+    <view class="card">
+      <view class="section-title">健康评分对比</view>
+      <view class="chart-wrap">
+        <ec-canvas id="healthRadar" canvas-id="healthRadar" ec="{{ecHealth}}"></ec-canvas>
+      </view>
+    </view>
+  </view>
+
+  <empty wx:if="{{!loading && !compareResult}}" text="添加基金代码后开始对比" />
+</view>
