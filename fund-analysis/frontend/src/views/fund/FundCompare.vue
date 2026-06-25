@@ -1,3 +1,16 @@
+<!--
+  FundCompare - 多基金对比分析页面
+
+  主要功能：
+  - 多基金基本信息对比（代码、名称、类型、规模、费率等）
+  - 多期收益对比柱状图（近1周/1月/3月/1年）
+  - 收益走势叠加图（支持1周/1月/3月/6月/1年切换，归一化收益率）
+  - 风险收益散点图（X轴波动率，Y轴收益率）
+  - 风险指标雷达图（波动率、最大回撤、Sharpe、Alpha、Beta）
+
+  路由：/fund/compare?codes=000001,000002,000003
+  参数：codes - 逗号分隔的基金代码列表
+-->
 <template>
   <div class="page-container fund-compare-page">
     <div class="card dark-card">
@@ -99,10 +112,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getFundDetail, getPerformance, getRiskMetrics, getFundNav } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -129,7 +142,15 @@ const periods = [
 
 const COLORS = ['#4f8eff', '#f5222d', '#52c41a', '#faad14', '#a855f7', '#ec4899', '#14b8a6']
 
-const codes = route.query.codes?.split(',') || []
+let codes = route.query.codes?.split(',') || []
+
+// Re-fetch when route query changes (e.g. navigating between different compare sets)
+watch(() => route.query.codes, (newCodes) => {
+  if (newCodes) {
+    codes = newCodes.split(',')
+    fetchCompareData()
+  }
+})
 
 async function fetchCompareData() {
   if (codes.length < 2) return
@@ -342,17 +363,20 @@ function getColorClass(val) {
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
 }
 
+const handleResize = () => {
+  returnChart?.resize()
+  riskChart?.resize()
+  overlayChart?.resize()
+  scatterChart?.resize()
+}
+
 onMounted(() => {
   fetchCompareData()
-  window.addEventListener('resize', () => {
-    returnChart?.resize()
-    riskChart?.resize()
-    overlayChart?.resize()
-    scatterChart?.resize()
-  })
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
   returnChart?.dispose()
   riskChart?.dispose()
   overlayChart?.dispose()

@@ -40,20 +40,18 @@ public class DataCollectionService {
 
     // Track collection status
     private final Map<String, String> collectionStatus = new ConcurrentHashMap<>();
-    private volatile boolean isCollecting = false;
-    private volatile boolean isNavCollecting = false;
+    private final java.util.concurrent.atomic.AtomicBoolean isCollecting = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicBoolean isNavCollecting = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     /**
      * Fetch all fund info and save to database
      */
     @Transactional
     public int collectAllFundInfo() {
-        if (isCollecting) {
+        if (!isCollecting.compareAndSet(false, true)) {
             log.warn("Fund info collection already in progress");
             return 0;
         }
-
-        isCollecting = true;
         collectionStatus.put("fund_info", "RUNNING");
 
         try {
@@ -105,7 +103,7 @@ public class DataCollectionService {
             collectionStatus.put("fund_info", "FAILED");
             return 0;
         } finally {
-            isCollecting = false;
+            isCollecting.set(false);
         }
     }
 
@@ -113,12 +111,10 @@ public class DataCollectionService {
      * Collect NAV data for top funds (by net asset)
      */
     public void collectTopFundsNav(int limit) {
-        if (isNavCollecting) {
+        if (!isNavCollecting.compareAndSet(false, true)) {
             log.warn("NAV collection already in progress");
             return;
         }
-
-        isNavCollecting = true;
         collectionStatus.put("nav", "RUNNING");
 
         try {
@@ -158,7 +154,7 @@ public class DataCollectionService {
             log.error("NAV collection failed", e);
             collectionStatus.put("nav", "FAILED");
         } finally {
-            isNavCollecting = false;
+            isNavCollecting.set(false);
         }
     }
 
@@ -267,13 +263,13 @@ public class DataCollectionService {
                 existing.setCustodian(detail.get("custodian"));
             }
             if (detail.containsKey("manageFeeRate")) {
-                existing.setManageFeeRate(new java.math.BigDecimal(detail.get("manageFeeRate")).divide(new java.math.BigDecimal("100")));
+                existing.setManageFeeRate(new java.math.BigDecimal(detail.get("manageFeeRate")).divide(new java.math.BigDecimal("100"), 6, java.math.RoundingMode.HALF_UP));
             }
             if (detail.containsKey("custodianFeeRate")) {
-                existing.setCustodianFeeRate(new java.math.BigDecimal(detail.get("custodianFeeRate")).divide(new java.math.BigDecimal("100")));
+                existing.setCustodianFeeRate(new java.math.BigDecimal(detail.get("custodianFeeRate")).divide(new java.math.BigDecimal("100"), 6, java.math.RoundingMode.HALF_UP));
             }
             if (detail.containsKey("purchaseFeeRate")) {
-                existing.setPurchaseFeeRate(new java.math.BigDecimal(detail.get("purchaseFeeRate")).divide(new java.math.BigDecimal("100")));
+                existing.setPurchaseFeeRate(new java.math.BigDecimal(detail.get("purchaseFeeRate")).divide(new java.math.BigDecimal("100"), 6, java.math.RoundingMode.HALF_UP));
             }
             if (detail.containsKey("totalShares")) {
                 existing.setTotalShares(new java.math.BigDecimal(detail.get("totalShares")));
@@ -302,7 +298,7 @@ public class DataCollectionService {
      * Check if collection is in progress
      */
     public boolean isCollecting() {
-        return isCollecting || isNavCollecting;
+        return isCollecting.get() || isNavCollecting.get();
     }
 
     /**

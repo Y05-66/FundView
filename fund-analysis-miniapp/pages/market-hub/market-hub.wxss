@@ -1,0 +1,128 @@
+.page {
+  min-height: 100vh;
+  padding: 24rpx;
+  background-color: var(--page-bg);
+}
+
+/* 市场指数 */
+.indices-section {
+  background: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.refresh-tag {
+  font-size: 20rpx;
+  color: #4f8eff;
+  background: rgba(79, 142, 255, 0.1);
+  padding: 4rpx 16rpx;
+  border-radius: 20rpx;
+}
+
+.indices-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16rpx;
+}
+
+.index-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6rpx;
+  padding: 16rpx;
+  border-radius: 12rpx;
+  background: var(--elevated-bg);
+}
+
+.index-name {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.index-price {
+  font-size: 26rpx;
+  font-weight: 600;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.index-change {
+  font-size: 22rpx;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.indices-loading {
+  padding: 40rpx;
+}
+
+/* 功能入口 */
+.features-section {
+  background: var(--card-bg);
+  border-radius: 16rpx;
+  padding: 24rpx;
+}
+
+.features-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.feature-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 20rpx 12rpx;
+  border-radius: 12rpx;
+  transition: background 0.15s;
+}
+
+.feature-card:active {
+  background: var(--elevated-bg);
+}
+
+.feature-icon {
+  font-size: 40rpx;
+  flex-shrink: 0;
+  width: 60rpx;
+  text-align: center;
+}
+
+.feature-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+
+.feature-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.feature-desc {
+  font-size: 22rpx;
+  color: var(--text-secondary);
+}
+
+.feature-arrow {
+  font-size: 32rpx;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}

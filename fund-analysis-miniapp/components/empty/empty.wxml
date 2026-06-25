@@ -1,5 +1,5 @@
 <view class="empty-wrap">
-  <view class="empty-icon">~</view>
+  <view class="empty-icon">📭</view>
   <text class="empty-text">{{text}}</text>
   <view class="empty-btn" wx:if="{{buttonText}}" bindtap="onButtonTap">
     {{buttonText}}

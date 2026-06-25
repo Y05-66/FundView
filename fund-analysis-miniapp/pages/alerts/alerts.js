@@ -2,17 +2,17 @@ const api = require('../../utils/api')
 const themeBehavior = require('../../utils/theme-behavior')
 
 /**
- * 预警系统页面
+ * 预警管理页面
  *
- * <p>管理基金预警规则，查看预警触发日志。</p>
+ * 管理用户自定义的基金预警规则，当基金满足条件时触发通知。
+ * 支持多种预警类型，包括涨跌幅、收益率、回撤和风格漂移监控。
  *
- * <p>功能：</p>
- * <ul>
- *   <li>预警列表展示，支持启用/禁用切换</li>
- *   <li>创建新预警规则（基金代码、类型、阈值）</li>
- *   <li>预警触发日志查看</li>
- *   <li>左滑删除预警</li>
- * </ul>
+ * 主要功能：
+ * - 预警规则列表展示（启用/禁用切换）
+ * - 创建新预警规则（基金代码、预警类型、阈值）
+ * - 预警触发日志查看（按时间排序）
+ * - 删除预警规则（二次确认）
+ * - 5 种预警类型：涨超限/跌超限/收益超限/回撤警告/风格漂移
  */
 
 const ALERT_TYPES = [
@@ -177,7 +177,7 @@ Page({
     if (!alert) return
 
     const newEnabled = !alert.enabled
-    api.updateAlert(id, { enabled: newEnabled }).then(() => {
+    api.updateAlert(id, { isActive: newEnabled ? 1 : 0 }).then(() => {
       const alerts = this.data.alerts.map(a => {
         if (a.id === id) {
           return { ...a, enabled: newEnabled }

@@ -1,3 +1,17 @@
+/**
+ * 设置页面
+ *
+ * 小程序服务器连接配置页面，支持手动输入 IP/端口、自动发现局域网服务器、
+ * 使用 sync-server.js 自动同步地址等多种配置方式。
+ *
+ * 主要功能：
+ * - 手动输入服务器 IP 地址和端口
+ * - 自动发现局域网内可用的后端服务器
+ * - 使用 sync-server.js 自动同步的本机 IP 地址
+ * - 连接测试（验证服务器可达性）
+ * - 配置重置（清除手动配置，恢复自动搜索）
+ * - 域名/IP 自动协议判断（ngrok 等域名使用 HTTPS）
+ */
 const app = getApp()
 const { autoDiscover } = require('../../utils/discovery')
 const themeBehavior = require('../../utils/theme-behavior')
@@ -17,11 +31,13 @@ Page({
 
   loadCurrentConfig() {
     const baseUrl = app.globalData.baseUrl || ''
-    const match = baseUrl.match(/http:\/\/([^:]+):(\d+)/)
+    const match = baseUrl.match(/https?:\/\/([^/:]+)(?::(\d+))?/)
     if (match) {
+      const serverIp = match[1]
+      const serverPort = match[2] || (baseUrl.startsWith('https') ? '443' : '80')
       this.setData({
-        serverIp: match[1],
-        serverPort: match[2],
+        serverIp: serverIp,
+        serverPort: serverPort,
         fullUrl: baseUrl
       })
     }

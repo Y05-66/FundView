@@ -89,6 +89,21 @@ public class FundController {
             @Parameter(description = "关键词") @RequestParam(required = false) String keyword,
             @Parameter(description = "排序字段") @RequestParam(defaultValue = "daily_return") String sortBy,
             @Parameter(description = "排序方向") @RequestParam(defaultValue = "desc") String sortOrder) {
+
+        // 只缓存首页默认查询（无筛选、无搜索、默认排序）
+        boolean isDefaultQuery = page == 1 && keyword == null && "daily_return".equals(sortBy) && "desc".equals(sortOrder);
+        if (isDefaultQuery) {
+            String cacheKey = "funds:list:page1:size" + size + (fundType != null ? ":type" + fundType : "");
+            PageResult<FundInfoDto> cached = redisCacheService.get(cacheKey, new com.fasterxml.jackson.core.type.TypeReference<PageResult<FundInfoDto>>() {});
+            if (cached != null) {
+                return ApiResponse.ok(cached);
+            }
+            PageResult<FundInfoDto> result = fundDataService.listFunds(page, size, fundType, keyword, sortBy, sortOrder);
+            // 交易时段2分钟缓存，非交易时段10分钟
+            redisCacheService.setWithTradingAware(cacheKey, result, 2, TimeUnit.MINUTES);
+            return ApiResponse.ok(result);
+        }
+
         return ApiResponse.ok(fundDataService.listFunds(page, size, fundType, keyword, sortBy, sortOrder));
     }
 
@@ -104,7 +119,18 @@ public class FundController {
     @GetMapping("/hot")
     public ApiResponse<List<FundInfoDto>> getHotFunds(
             @Parameter(description = "数量") @RequestParam(defaultValue = "20") int limit) {
-        return ApiResponse.ok(fundDataService.listHotFunds(limit));
+        String cacheKey = "funds:hot:" + limit;
+
+        // 尝试从 Redis 获取缓存
+        List<FundInfoDto> cached = redisCacheService.get(cacheKey, new com.fasterxml.jackson.core.type.TypeReference<List<FundInfoDto>>() {});
+        if (cached != null && !cached.isEmpty()) {
+            return ApiResponse.ok(cached);
+        }
+
+        List<FundInfoDto> result = fundDataService.listHotFunds(limit);
+        // 缓存5分钟
+        redisCacheService.set(cacheKey, result, 5, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -123,6 +149,20 @@ public class FundController {
             @Parameter(description = "天数") @RequestParam(defaultValue = "30") int days,
             @Parameter(description = "页码") @RequestParam(defaultValue = "1") int page,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "10") int size) {
+
+        // 只缓存首页默认查询
+        if (page == 1 && days == 30) {
+            String cacheKey = "funds:new:page1:size" + size;
+            PageResult<FundInfoDto> cached = redisCacheService.get(cacheKey, new com.fasterxml.jackson.core.type.TypeReference<PageResult<FundInfoDto>>() {});
+            if (cached != null) {
+                return ApiResponse.ok(cached);
+            }
+            PageResult<FundInfoDto> result = fundDataService.listNewFunds(days, page, size);
+            // 缓存30分钟（新发基金数据变化不频繁）
+            redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+            return ApiResponse.ok(result);
+        }
+
         return ApiResponse.ok(fundDataService.listNewFunds(days, page, size));
     }
 
@@ -143,6 +183,29 @@ public class FundController {
             @Parameter(description = "页码") @RequestParam(defaultValue = "1") int page,
             @Parameter(description = "每页大小") @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(fundDataService.searchFunds(keyword, page, size));
+    }
+
+    /**
+     * 快速搜索（轻量级）
+     *
+     * <p>只返回基金代码、名称、类型，用于全局搜索弹窗等场景，减少传输量。</p>
+     */
+    @Operation(summary = "快速搜索", description = "轻量搜索接口，只返回代码、名称、类型")
+    @GetMapping("/search/quick")
+    public ApiResponse<List<Map<String, String>>> quickSearch(
+            @Parameter(description = "搜索关键词") @RequestParam String keyword,
+            @Parameter(description = "返回数量") @RequestParam(defaultValue = "10") int size) {
+        PageResult<FundInfoDto> result = fundDataService.searchFunds(keyword, 1, size);
+        List<Map<String, String>> items = result.getRecords().stream()
+                .map(f -> {
+                    Map<String, String> m = new java.util.LinkedHashMap<>();
+                    m.put("fundCode", f.getFundCode());
+                    m.put("fundName", f.getFundName());
+                    m.put("fundType", f.getFundType() != null ? String.valueOf(f.getFundType()) : "");
+                    return m;
+                })
+                .toList();
+        return ApiResponse.ok(items);
     }
 
     /**
@@ -321,6 +384,14 @@ public class FundController {
         return ApiResponse.ok(fundDataService.getRealTimeEstimate(code));
     }
 
+    /**
+     * 获取基金迷你走势图数据
+     *
+     * <p>返回最近 7 个交易日的净值数据，用于绘制迷你走势图（sparkline）。</p>
+     *
+     * @param code 基金代码
+     * @return 迷你走势图数据列表
+     */
     @Operation(summary = "迷你走势图数据", description = "获取基金最近7个交易日的净值数据，用于绘制迷你走势图")
     @GetMapping("/{code}/sparkline")
     public ApiResponse<List<Map<String, Object>>> getSparkline(
@@ -328,6 +399,15 @@ public class FundController {
         return ApiResponse.ok(fundDataService.getSparklineData(code));
     }
 
+    /**
+     * 计算基金当前净值的历史分位数
+     *
+     * <p>计算当前净值在指定天数历史净值中的百分位，用于评估当前估值水平。</p>
+     *
+     * @param code 基金代码
+     * @param days 统计天数，默认 1095（3 年）
+     * @return 分位数分析结果
+     */
     @Operation(summary = "基金历史分位数", description = "计算当前净值在历史净值中的百分位")
     @GetMapping("/{code}/percentile")
     public ApiResponse<Map<String, Object>> getPercentile(
@@ -336,6 +416,15 @@ public class FundController {
         return ApiResponse.ok(fundDataService.getPercentile(code, days));
     }
 
+    /**
+     * 获取同类基金推荐
+     *
+     * <p>推荐同类型、相近规模的基金，便于用户发现相似投资标的。</p>
+     *
+     * @param code  基金代码
+     * @param limit 返回数量，默认 5
+     * @return 同类基金推荐列表
+     */
     @Operation(summary = "同类基金推荐", description = "推荐同类型、相近规模的基金")
     @GetMapping("/{code}/similar")
     public ApiResponse<List<Map<String, Object>>> getSimilarFunds(
@@ -344,6 +433,13 @@ public class FundController {
         return ApiResponse.ok(fundDataService.getSimilarFunds(code, limit));
     }
 
+    /**
+     * 获取基金历史回撤数据
+     *
+     * @param code 基金代码
+     * @param days 统计天数，默认 365
+     * @return 回撤数据列表
+     */
     @Operation(summary = "基金回撤数据", description = "获取基金历史回撤数据")
     @GetMapping("/{code}/drawdown")
     public ApiResponse<List<Map<String, Object>>> getDrawdown(
@@ -352,6 +448,13 @@ public class FundController {
         return ApiResponse.ok(fundDataService.getDrawdownData(code, days));
     }
 
+    /**
+     * 获取基金净值与基准指数的对比数据
+     *
+     * @param code   基金代码
+     * @param period 时间周期（如 1m/3m/6m/1y/3y），默认 1m
+     * @return 基准对比数据，包含基金和基准的收益曲线
+     */
     @Operation(summary = "基准对比数据", description = "获取基金净值与基准指数的对比数据")
     @GetMapping("/{code}/benchmark")
     public ApiResponse<Map<String, Object>> getBenchmarkComparison(
@@ -362,6 +465,15 @@ public class FundController {
 
     // ========== 风格漂移 ==========
 
+    /**
+     * 获取基金风格漂移检测历史记录
+     *
+     * <p>返回基金的风格漂移检测记录，缓存 1 小时。</p>
+     *
+     * @param code  基金代码
+     * @param limit 返回数量，默认 10
+     * @return 风格漂移记录列表
+     */
     @Operation(summary = "获取风格漂移历史", description = "获取基金的风格漂移检测记录")
     @GetMapping("/{code}/style-drift")
     public ApiResponse<List<StyleDriftDto>> getStyleDriftHistory(
@@ -384,6 +496,14 @@ public class FundController {
         }
     }
 
+    /**
+     * 触发基金风格漂移检测
+     *
+     * <p>对指定基金执行风格漂移检测，分析其投资风格是否发生偏移。</p>
+     *
+     * @param code 基金代码
+     * @return 风格漂移检测结果
+     */
     @Operation(summary = "触发风格漂移检测", description = "对基金进行风格漂移检测")
     @PostMapping("/{code}/style-drift/detect")
     public ApiResponse<StyleDriftDto> detectStyleDrift(
@@ -398,6 +518,15 @@ public class FundController {
 
     // ========== 智能定投 ==========
 
+    /**
+     * 智能定投策略回测
+     *
+     * <p>对指定基金进行智能定投策略的历史回测，评估不同策略的收益表现。</p>
+     *
+     * @param code    基金代码
+     * @param request 请求体，包含 strategy（策略名称）和 params（策略参数）
+     * @return 回测结果
+     */
     @Operation(summary = "智能定投回测", description = "对基金进行智能定投策略回测")
     @PostMapping("/{code}/smart-dca/backtest")
     public ApiResponse<Map<String, Object>> smartDcaBacktest(
@@ -414,6 +543,15 @@ public class FundController {
         }
     }
 
+    /**
+     * 获取智能定投建议金额
+     *
+     * <p>基于市场温度计算智能定投金额，市场温度越低建议投入越多。</p>
+     *
+     * @param baseAmount  基础定投金额，默认 1000 元
+     * @param temperature 市场温度（0-100）
+     * @return 智能定投建议
+     */
     @Operation(summary = "智能定投建议", description = "基于市场温度计算智能定投金额")
     @GetMapping("/smart-dca/suggestion")
     public ApiResponse<Map<String, Object>> getSmartDcaSuggestion(
@@ -424,6 +562,14 @@ public class FundController {
 
     // ========== 持仓穿透 ==========
 
+    /**
+     * 获取基金持仓穿透分析
+     *
+     * <p>穿透基金的持仓结构，分析底层资产的行业分布、个股集中度等。</p>
+     *
+     * @param code 基金代码
+     * @return 持仓穿透分析结果
+     */
     @Operation(summary = "基金持仓穿透", description = "获取基金的持仓穿透分析")
     @GetMapping("/{code}/holdings/penetration")
     public ApiResponse<Map<String, Object>> getHoldingsPenetration(
@@ -438,6 +584,16 @@ public class FundController {
 
     // ========== 业绩归因 ==========
 
+    /**
+     * 获取基金业绩归因分析
+     *
+     * <p>基于 Brinson 模型对基金进行业绩归因分析，分解收益来源
+     * （资产配置效应、选股效应、交互效应）。</p>
+     *
+     * @param code   基金代码
+     * @param period 分析周期（1y/3y/5y），默认 1y
+     * @return 业绩归因分析结果
+     */
     @Operation(summary = "业绩归因分析", description = "获取基金的Brinson业绩归因分析")
     @GetMapping("/{code}/attribution")
     public ApiResponse<Map<String, Object>> getAttribution(

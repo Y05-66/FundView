@@ -1,3 +1,12 @@
+<!--
+  MarketIndex - 市场指数概览页面，展示主要股指与K线图
+
+  主要功能：
+  - 主要市场指数实时行情卡片（上证/深证/创业板/恒生/纳斯达克等）
+  - 指数K线走势图（支持日K/周K/月K切换）
+  - 商品指数行情（黄金/原油等）
+  - 数据来源：GET /api/v1/market/indices, /api/v1/market/indices/{code}/kline
+-->
 <template>
   <div class="page-container">
     <!-- Index Cards -->
@@ -65,29 +74,48 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { getMarketIndices, getMarketIndexTrend } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 
+/** 主要市场指数列表 */
 const indices = ref([])
+/** 手动刷新加载状态 */
 const refreshing = ref(false)
+/** 指数详情弹窗是否可见 */
 const detailVisible = ref(false)
+/** 当前查看详情的指数对象 */
 const detailIndex = ref(null)
+/** 详情图表容器引用 */
 const chartRef = ref(null)
 let chart = null
 
+/** 自动刷新定时器 */
 let refreshTimer = null
 
+/**
+ * 格式化涨跌幅显示（带正负号和百分号）
+ * @param {number|string} val - 涨跌幅值
+ * @returns {string} 格式化后的涨跌幅，如 +1.23%
+ */
 function formatChange(val) {
   const num = Number(val)
   if (isNaN(num)) return '-'
   return (num >= 0 ? '+' : '') + num.toFixed(2) + '%'
 }
 
+/**
+ * 格式化涨跌额显示（带正负号）
+ * @param {number|string} val - 涨跌额值
+ * @returns {string} 格式化后的涨跌额
+ */
 function formatAmt(val) {
   const num = Number(val)
   if (isNaN(num)) return '-'
   return (num >= 0 ? '+' : '') + num.toFixed(2)
 }
 
+/**
+ * 获取主要市场指数实时行情数据
+ */
 async function fetchIndices() {
   refreshing.value = true
   try {
@@ -100,6 +128,10 @@ async function fetchIndices() {
   }
 }
 
+/**
+ * 展示指数详情弹窗并渲染走势图
+ * @param {Object} index - 指数对象（含 secid、name 等）
+ */
 async function showIndexDetail(index) {
   detailIndex.value = index
   detailVisible.value = true
@@ -107,6 +139,11 @@ async function showIndexDetail(index) {
   renderChart(index)
 }
 
+/**
+ * 渲染指数走势图（折线图带面积填充）
+ * 根据起止价格判断涨跌并设置对应颜色
+ * @param {Object} index - 指数对象
+ */
 async function renderChart(index) {
   if (!chartRef.value) return
   if (chart) chart.dispose()
@@ -170,21 +207,6 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="scss">
-.page-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 20px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.card {
-  background: var(--bg-card, rgba(16, 16, 24, 0.8));
-  border: 1px solid var(--border-primary, rgba(255,255,255,0.06));
-  border-radius: 12px;
-}
-
 .card-header {
   display: flex;
   align-items: center;

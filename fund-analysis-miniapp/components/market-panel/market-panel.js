@@ -1,7 +1,22 @@
+/**
+ * 市场指数面板组件
+ *
+ * 展示 A 股主要指数（上证、深证、创业板等）的实时行情。
+ * 支持三种模式：折叠（仅显示上证指数）、展开（显示所有指数）、详情（单个指数分时图）。
+ * 交易时段内每 5 秒自动刷新行情，详情图表每 60 秒刷新。
+ */
 const { getMarketIndices, getMarketIndexTrend, getMarketIndexMinute } = require('../../utils/api')
 const { formatMoney, formatChange, formatAmt, getReturnClass } = require('../../utils/format')
 const { createRefreshTimer } = require('../../utils/market')
 
+/**
+ * 判断当前是否为 A 股交易时段（含午休）
+ *
+ * 上午：9:30-11:30（570-690 分钟），下午：13:00-15:00（780-900 分钟）
+ * 与 market.js 不同，这里包含午休时段判断，因为图表数据在午休期间不需要刷新
+ *
+ * @returns {boolean} 是否在交易时段内
+ */
 function isTradingTime() {
   var now = new Date()
   var day = now.getDay()
@@ -12,6 +27,11 @@ function isTradingTime() {
   return (t >= 570 && t <= 690) || (t >= 780 && t <= 900)
 }
 
+/**
+ * 格式化成交量/成交额（自动转换亿/万）
+ * @param {number|string|null} val - 数值
+ * @returns {string} 格式化后的文本，无效值返回 '-'
+ */
 function fmtVol(val) {
   if (!val) return '-'
   var n = parseFloat(val)
@@ -40,12 +60,18 @@ Component({
       this.fetchIndices()
       this.startAutoRefresh()
     },
+    // 组件销毁时清理 ECharts 实例和定时器
     detached() {
       this.stopAutoRefresh()
+      if (this._chart) { this._chart.dispose(); this._chart = null }
     }
   },
 
   methods: {
+    /**
+     * 启动行情自动刷新定时器
+     * 每 5 秒刷新指数数据；图表详情页每 60 秒（12 个周期）刷新图表
+     */
     startAutoRefresh() {
       var self = this
       var tick = 0
@@ -60,10 +86,15 @@ Component({
       }, 5000)
     },
 
+    /** 停止自动刷新定时器 */
     stopAutoRefresh() {
       if (this._refreshTimer) { clearInterval(this._refreshTimer); this._refreshTimer = null }
     },
 
+    /**
+     * 获取市场主要指数数据并更新面板
+     * 请求接口后格式化价格、涨跌幅、涨跌额，并自动识别上证指数
+     */
     fetchIndices() {
       getMarketIndices().then(res => {
         const list = (res || []).map(item => ({
@@ -83,18 +114,25 @@ Component({
       }).catch(() => {})
     },
 
+    /** 切换面板的折叠/展开状态 */
     toggleExpand() {
       this.setData({ mode: this.data.mode === 'collapsed' ? 'expanded' : 'collapsed' })
     },
 
+    /** 收起面板到折叠状态 */
     collapse() {
       this.setData({ mode: 'collapsed' })
     },
 
+    /** 点击遮罩层收起面板 */
     onMaskTap() {
       this.setData({ mode: 'collapsed' })
     },
 
+    /**
+     * 点击某个指数，进入该指数的详情图表视图
+     * @param {object} e - 点击事件，dataset 中包含 code 和 name
+     */
     onIndexTap(e) {
       const { code, name } = e.currentTarget.dataset
       var idx = this.data.indices.find(function(item) { return item.code === code })
@@ -106,11 +144,16 @@ Component({
       this.loadChart()
     },
 
+    /** 从指数详情返回到指数列表视图，销毁当前图表实例 */
     backToList() {
-      this._chart = null
+      if (this._chart) { this._chart.dispose(); this._chart = null }
       this.setData({ mode: 'expanded' })
     },
 
+    /**
+     * 初始化 ECharts 实例并绑定到 ec-canvas 组件
+     * @param {object} option - ECharts 配置项
+     */
     bindChart(option) {
       var self = this
       var echarts = require('../../ec-canvas/echarts')
@@ -127,6 +170,10 @@ Component({
       })
     },
 
+    /**
+     * 加载指数图表数据
+     * 优先使用分时走势接口（getMarketIndexTrend），失败时降级到分钟 K 线接口（getMarketIndexMinute）
+     */
     loadChart() {
       const code = this.data.detailCode
       if (!code) return
@@ -141,6 +188,10 @@ Component({
       })
     },
 
+    /**
+     * 获取分钟 K 线数据作为走势数据的降级方案
+     * @param {string} code - 指数代码（secid 格式，如 1.000001）
+     */
     fetchMinuteKline(code) {
       getMarketIndexMinute(code).then(res => {
         if (res && res.length > 0) {
@@ -149,6 +200,13 @@ Component({
       }).catch(() => {})
     },
 
+    /**
+     * 将价格序列拆分为涨/跌两个子序列，用于绘制红绿双色折线
+     * 涨（>= 开盘价）用红色，跌（< 开盘价）用绿色
+     * @param {number[]} prices - 价格数组
+     * @param {number} open - 开盘价
+     * @returns {{ rise: (number|null)[], fall: (number|null)[] }} 涨跌分离后的数据
+     */
     buildColorSeries(prices, open) {
       var rise = []
       var fall = []
@@ -166,6 +224,15 @@ Component({
       return { rise: rise, fall: fall }
     },
 
+    /**
+     * 构建分时图的 ECharts 配置项
+     * @param {string[]} times - 时间标签数组
+     * @param {{ rise: (number|null)[], fall: (number|null)[] }} s - 涨跌分离数据
+     * @param {number} openPrice - 开盘价
+     * @param {number} lowPrice - 最低价
+     * @param {number} highPrice - 最高价
+     * @returns {object} ECharts option
+     */
     buildChartOption(times, s, openPrice, lowPrice, highPrice) {
       return {
         tooltip: { show: false },
@@ -197,6 +264,10 @@ Component({
       }
     },
 
+    /**
+     * 渲染分时走势图
+     * @param {Array<{time: string, price: string}>} data - 分时数据数组
+     */
     renderTrendChart(data) {
       if (!data || data.length === 0) return
       try {
@@ -234,6 +305,10 @@ Component({
       }
     },
 
+    /**
+     * 渲染分钟 K 线图（走势数据的降级方案）
+     * @param {Array<{date: string, open: string, close: string, high: string, low: string, volume: string, amount: string}>} data - K 线数据数组
+     */
     renderMinuteChart(data) {
       if (!data || data.length === 0) return
       try {

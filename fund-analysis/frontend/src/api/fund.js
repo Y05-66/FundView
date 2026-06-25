@@ -82,6 +82,17 @@ export function searchFunds(keyword, params) {
 }
 
 /**
+ * 快速搜索（轻量级，只返回代码、名称、类型）
+ *
+ * @param {string} keyword - 搜索关键词
+ * @param {number} [size=10] - 返回数量
+ * @returns {Promise<Array>} 搜索结果
+ */
+export function quickSearch(keyword, size = 10) {
+  return api.get('/funds/search/quick', { params: { keyword, size } })
+}
+
+/**
  * 获取搜索建议（热门基金）
  *
  * @param {number} [limit=8] - 返回数量
@@ -209,6 +220,24 @@ export function checkWatchlist(code) {
 
 export function getWatchlistEstimates() {
   return api.get('/users/watchlist/estimates')
+}
+
+/**
+ * 截图识别基金
+ * @param {string} imageBase64 - 图片的 base64 编码
+ * @returns {Promise<Object>} 识别结果
+ */
+export function recognizeScreenshot(imageBase64) {
+  return api.post('/users/watchlist/screenshot-recognize', { imageBase64 })
+}
+
+/**
+ * 批量添加自选基金
+ * @param {Array} funds - 基金列表，每项包含 code 和可选的 amount
+ * @returns {Promise<Object>} 添加结果
+ */
+export function batchAddToWatchlist(funds) {
+  return api.post('/users/watchlist/batch', funds)
 }
 
 /**
@@ -612,4 +641,73 @@ export function removeFundFromPortfolio(portfolioId, fundCode) {
  */
 export function getPortfolioBenchmark(portfolioId, days = 90) {
   return api.get(`/portfolios/${portfolioId}/benchmark`, { params: { days } })
+}
+
+// ========== 模拟交易 ==========
+
+/** 获取模拟账户 */
+export function getSimAccount() {
+  return api.get('/simulation/account')
+}
+
+/** 创建模拟账户 */
+export function createSimAccount(initialBalance) {
+  return api.post('/simulation/account', null, { params: { initialBalance } })
+}
+
+/** 模拟买入基金 */
+export function simBuy(fundCode, amount) {
+  return api.post('/simulation/buy', null, { params: { fundCode, amount } })
+}
+
+/** 模拟卖出基金 */
+export function simSell(fundCode, shares) {
+  return api.post('/simulation/sell', null, { params: { fundCode, shares } })
+}
+
+/** 获取模拟交易历史 */
+export function getSimTrades(params) {
+  return api.get('/simulation/trades', { params })
+}
+
+/** 获取模拟持仓 */
+export function getSimPositions() {
+  return api.get('/simulation/positions')
+}
+
+/** 获取模拟收益曲线 */
+export function getSimEquityCurve(days = 180) {
+  return api.get('/simulation/equity-curve', { params: { days } })
+}
+
+/** 获取模拟绩效报告 */
+export function getSimReport() {
+  return api.get('/simulation/report')
+}
+
+/** 重置模拟账户 */
+export function resetSimAccount() {
+  return api.post('/simulation/reset')
+}
+
+/** 获取模拟交易收益日历 */
+export function getSimProfitCalendar(year, month) {
+  return api.get('/simulation/profit-calendar', { params: { year, month } })
+}
+
+// ========== 行业轮动 ==========
+
+/** 获取板块轮动数据 */
+export function getSectorRotation(params) {
+  return api.get('/market/sector-rotation', { params, timeout: 60000 })
+}
+
+/** 获取板块资金流向 */
+export function getSectorFlow(params) {
+  return api.get('/market/sector-flow', { params, timeout: 60000 })
+}
+
+/** 获取板块热力图 */
+export function getSectorHeatmap(params) {
+  return api.get('/market/sector-heatmap', { params, timeout: 60000 })
 }

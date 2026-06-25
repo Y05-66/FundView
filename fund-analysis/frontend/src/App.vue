@@ -50,12 +50,10 @@ html, body {
   opacity: 0;
 }
 
-/* CSS Variables - defaults (pure-black theme) */
+/* CSS Variables - defaults (deep-blue theme, overridden by JS on mount) */
 :root {
   --bg-primary: #000;
   --bg-card: var(--bg-surface, rgba(13, 13, 13, 0.7));
-  --bg-card-solid: var(--bg-elevated, #141414);
-  --bg-card-hover: var(--bg-surface-hover, #1a1a1a);
   --bg-header: var(--bg-header, rgba(8, 8, 8, 0.85));
   --border-color: var(--border-primary, var(--tint-06));
   --border-color-light: var(--border-secondary, var(--tint-10));
@@ -181,7 +179,7 @@ html, body {
 }
 
 .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-  background-color: var(--tint-015) !important;
+  background-color: var(--tint-15) !important;
 }
 
 .el-table__body tr:hover > td.el-table__cell {

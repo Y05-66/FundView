@@ -1,3 +1,12 @@
+<!--
+  FundRankings - 基金排行榜页面，按多维度展示基金排名
+
+  主要功能：
+  - 多榜单切换（热门/收益/费率/规模排名），按基金类型筛选
+  - 支持基金对比选择、导出排名数据
+  - 排名数据定时刷新，支持分页浏览
+  - 数据来源：GET /api/v1/rankings
+-->
 <template>
   <div class="page-container">
     <div class="card dark-card">
@@ -17,7 +26,7 @@
             <el-option label="FOF" :value="6" />
             <el-option label="QDII" :value="7" />
           </el-select>
-          <el-radio-group v-model="rankType" @change="fetchRankings" size="small">
+          <el-radio-group v-model="rankType" @change="onRankTypeChange" size="small">
             <el-radio-button label="hot">热门排行</el-radio-button>
             <el-radio-button label="return1w">近1周</el-radio-button>
             <el-radio-button label="return1m">近1月</el-radio-button>
@@ -63,7 +72,14 @@
         </div>
       </div>
 
-      <el-table :data="rankList" stripe v-loading="loading" height="600" @sort-change="handleSortChange">
+      <el-table :data="rankList" stripe v-loading="loading" height="600" @sort-change="handleSortChange" empty-text="暂无排行数据">
+        <template #empty>
+          <div style="padding: 40px 0; text-align: center;">
+            <el-icon :size="48" style="color: var(--text-secondary, #8b8b9e); margin-bottom: 12px;"><Histogram /></el-icon>
+            <p style="color: var(--text-secondary, #8b8b9e); margin: 0;">暂无排行数据</p>
+            <p style="color: var(--text-tertiary, #555); font-size: 13px; margin-top: 4px;">请稍后再试或切换排行类型</p>
+          </div>
+        </template>
         <el-table-column prop="rank" label="排名" width="70" align="center">
           <template #default="{ row }">
             <span :class="['rank-badge', row.rank <= 3 ? 'rank-top' : '']">{{ row.rank }}</span>
@@ -103,17 +119,17 @@
         </el-table-column>
         <el-table-column label="近1周" width="100" sortable="custom" prop="return1w">
           <template #default="{ row }">
-            <span :class="getColorClass(row.return1w)">{{ formatMetric(row.return1w) }}</span>
+            <span :class="getColorClass(row.return1w)" class="metric-value">{{ formatMetric(row.return1w) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="近1月" width="100" sortable="custom" prop="return1m">
           <template #default="{ row }">
-            <span :class="getColorClass(row.return1m)">{{ formatMetric(row.return1m) }}</span>
+            <span :class="getColorClass(row.return1m)" class="metric-value">{{ formatMetric(row.return1m) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="近1年" width="100" sortable="custom" prop="return1y">
           <template #default="{ row }">
-            <span :class="getColorClass(row.return1y)">{{ formatMetric(row.return1y) }}</span>
+            <span :class="getColorClass(row.return1y)" class="metric-value">{{ formatMetric(row.return1y) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="80">
@@ -147,17 +163,17 @@
           <el-table-column prop="fundName" label="名称" min-width="120" />
           <el-table-column label="近1周" width="80">
             <template #default="{ row }">
-              <span :class="getColorClass(row.return1w)">{{ formatMetric(row.return1w) }}</span>
+              <span :class="getColorClass(row.return1w)" class="metric-value">{{ formatMetric(row.return1w) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="近1月" width="80">
             <template #default="{ row }">
-              <span :class="getColorClass(row.return1m)">{{ formatMetric(row.return1m) }}</span>
+              <span :class="getColorClass(row.return1m)" class="metric-value">{{ formatMetric(row.return1m) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="近1年" width="80">
             <template #default="{ row }">
-              <span :class="getColorClass(row.return1y)">{{ formatMetric(row.return1y) }}</span>
+              <span :class="getColorClass(row.return1y)" class="metric-value">{{ formatMetric(row.return1y) }}</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="60">
@@ -179,22 +195,33 @@
 import { ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getRankings } from '@/api/fund'
+import { invalidateCacheByPrefix } from '@/utils/cache'
 import { ElMessage } from 'element-plus'
-import { Filter, Download } from '@element-plus/icons-vue'
+import { Filter, Download, Histogram } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
+/** 排行数据加载状态 */
 const loading = ref(false)
+/** 排行列表数据 */
 const rankList = ref([])
+/** 当前排行类型（hot/return1w/return1m/return1y/scale/fee） */
 const rankType = ref('hot')
+/** 基金类型筛选（null 表示全部） */
 const fundType = ref(null)
+/** 分页配置 */
 const pagination = ref({ page: 1, size: 20, total: 0 })
+/** 排行数据日期 */
 const dataDate = ref(null)
 
-// 筛选和对比功能
+// ========== 筛选和对比功能 ==========
+/** 是否显示高级筛选面板 */
 const showFilters = ref(false)
+/** 是否显示对比弹窗 */
 const showCompare = ref(false)
+/** 对比基金列表（最多4只） */
 const compareList = ref([])
+/** 高级筛选条件 */
 const filters = ref({
   minAsset: '',
   maxAsset: '',
@@ -202,6 +229,20 @@ const filters = ref({
   maxFee: ''
 })
 
+/**
+ * 切换排行类型时清除缓存并重新加载数据
+ */
+function onRankTypeChange() {
+  pagination.value.page = 1
+  invalidateCacheByPrefix('/rankings/')
+  fetchRankings()
+}
+
+/**
+ * 请求排行数据
+ * 组合排行类型、基金类型、筛选条件等参数，返回带分页的排名列表
+ * 同步勾选状态到对比列表
+ */
 async function fetchRankings() {
   loading.value = true
   try {
@@ -213,10 +254,10 @@ async function fetchRankings() {
       params.fundType = fundType.value
     }
     // 添加筛选参数
-    if (filters.value.minAsset) params.minAsset = filters.value.minAsset
-    if (filters.value.maxAsset) params.maxAsset = filters.value.maxAsset
-    if (filters.value.minFee) params.minFee = filters.value.minFee
-    if (filters.value.maxFee) params.maxFee = filters.value.maxFee
+    if (filters.value.minAsset) params.minAsset = Number(filters.value.minAsset)
+    if (filters.value.maxAsset) params.maxAsset = Number(filters.value.maxAsset)
+    if (filters.value.minFee) params.minFee = Number(filters.value.minFee)
+    if (filters.value.maxFee) params.maxFee = Number(filters.value.maxFee)
 
     const res = await getRankings(rankType.value, params)
     rankList.value = (res.records || []).map(item => ({
@@ -229,32 +270,49 @@ async function fetchRankings() {
     } else {
       dataDate.value = null
     }
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('加载排行数据失败，请稍后重试')
+  }
   finally { loading.value = false }
 }
 
+/**
+ * 基金类型筛选变更，重置分页并重新加载
+ */
 function onFundTypeChange() {
   pagination.value.page = 1
+  invalidateCacheByPrefix('/rankings/')
   fetchRankings()
 }
 
+/**
+ * 分页大小变更，重置到第一页
+ * @param {number} newSize - 新的每页条数
+ */
 function handleSizeChange(newSize) {
   pagination.value.size = newSize
   pagination.value.page = 1
   fetchRankings()
 }
 
+/** 应用高级筛选条件，重置分页并请求数据 */
 function applyFilters() {
   pagination.value.page = 1
   fetchRankings()
 }
 
+/** 重置所有筛选条件并重新加载数据 */
 function resetFilters() {
   filters.value = { minAsset: '', maxAsset: '', minFee: '', maxFee: '' }
   pagination.value.page = 1
   fetchRankings()
 }
 
+/**
+ * 导出当前排行数据为文件
+ * 动态导入 export 工具模块
+ */
 async function handleExport() {
   try {
     const { exportRankings } = await import('@/utils/export')
@@ -265,6 +323,12 @@ async function handleExport() {
   }
 }
 
+/**
+ * 表格列排序变更处理（前端本地排序）
+ * @param {Object} param0 - 排序参数
+ * @param {string} param0.prop - 排序字段
+ * @param {string} param0.order - 排序方向（ascending/descending）
+ */
 function handleSortChange({ prop, order }) {
   if (!prop || !order) {
     fetchRankings()
@@ -278,10 +342,16 @@ function handleSortChange({ prop, order }) {
   rankList.value = sorted
 }
 
+/**
+ * 切换基金的对比勾选状态
+ * 对比列表最多容纳4只基金，超出时给出提示
+ * @param {Object} row - 排行行数据
+ */
 function toggleCompare(row) {
   if (row._selected) {
     if (compareList.value.length >= 4) {
       row._selected = false
+      ElMessage.warning('最多只能同时对比4只基金')
       return
     }
     compareList.value.push(row)
@@ -290,6 +360,10 @@ function toggleCompare(row) {
   }
 }
 
+/**
+ * 从对比列表中移除指定基金
+ * @param {Object} row - 待移除的基金数据
+ */
 function removeCompare(row) {
   compareList.value = compareList.value.filter(c => c.fundCode !== row.fundCode)
   rankList.value.forEach(item => {
@@ -297,23 +371,37 @@ function removeCompare(row) {
   })
 }
 
+/** 清空对比列表并取消所有勾选 */
 function clearCompare() {
   compareList.value = []
   rankList.value.forEach(item => { item._selected = false })
 }
 
+/**
+ * 跳转到基金详情对比页面（至少需选择2只基金）
+ */
 function goToCompare() {
   if (compareList.value.length < 2) return
   const codes = compareList.value.map(c => c.fundCode).join(',')
   router.push(`/funds/compare?codes=${codes}`)
 }
 
+/**
+ * 格式化排行指标数值（带正负号和百分号）
+ * @param {number|string} val - 指标值
+ * @returns {string} 格式化后的字符串，如 +12.34%
+ */
 function formatMetric(val) {
   if (val == null) return '-'
   const num = Number(val)
   return (num >= 0 ? '+' : '') + num.toFixed(2) + '%'
 }
 
+/**
+ * 根据数值正负返回涨跌 CSS 类名
+ * @param {number|string} val - 数值
+ * @returns {string} 'text-rise' / 'text-fall' / ''
+ */
 function getColorClass(val) {
   if (val == null) return ''
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
@@ -321,9 +409,10 @@ function getColorClass(val) {
 
 watch(() => route.params.type, (val) => {
   if (val) rankType.value = val
+  fetchRankings()
 }, { immediate: true })
 
-onMounted(fetchRankings)
+// onMounted(fetchRankings) -- 已由 watcher immediate: true 触发，避免重复请求
 </script>
 
 <style scoped>
@@ -373,7 +462,7 @@ onMounted(fetchRankings)
 
 .fund-code {
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-secondary, #8b8b9e);
 }
 
@@ -389,7 +478,7 @@ onMounted(fetchRankings)
 }
 
 .metric-label {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-secondary, #8b8b9e);
 }
 
@@ -400,21 +489,6 @@ onMounted(fetchRankings)
 .sector-tag {
   margin-right: 4px;
   margin-bottom: 2px;
-}
-
-.action-btn {
-  background: rgba(79, 142, 255, 0.15) !important;
-  border: 1px solid rgba(79, 142, 255, 0.3) !important;
-  color: #4f8eff !important;
-  font-weight: 500;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.action-btn:hover {
-  background: rgba(79, 142, 255, 0.25) !important;
-  border-color: rgba(79, 142, 255, 0.5) !important;
-  transform: translateY(-1px);
 }
 
 /* 筛选面板 */
@@ -476,5 +550,51 @@ onMounted(fetchRankings)
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* 移动端适配 */
+@media (max-width: 768px) {
+  .rankings-page {
+    padding: 12px;
+  }
+
+  .page-header {
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .header-controls {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .filter-panel {
+    padding: 12px;
+  }
+
+  .filter-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .filter-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .pagination-wrapper {
+    justify-content: center;
+  }
+
+  :deep(.el-table) {
+    font-size: 12px;
+  }
+
+  :deep(.el-table .el-table__cell) {
+    padding: 6px 4px;
+  }
 }
 </style>

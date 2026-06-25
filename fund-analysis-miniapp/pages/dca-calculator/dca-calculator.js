@@ -169,7 +169,7 @@ Page({
       const finalValue = totalShares * lastNav
       const profit = finalValue - totalInvestment
       const profitRate = (profit / totalInvestment) * 100
-      const years = details.length * intervalDays / 365
+      const years = details.length * intervalDays / 252
       const annualizedRate = (Math.pow(finalValue / totalInvestment, 1 / years) - 1) * 100
 
       this.setData({

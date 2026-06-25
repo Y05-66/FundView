@@ -1,3 +1,12 @@
+<!--
+  HealthScore - 基金健康评分页面，六维度综合评估基金质量
+
+  主要功能：
+  - 六维度雷达图展示（收益/风险/经理/持仓/规模/费用），加权综合评分
+  - 各维度详细指标解读，评分等级可视化（优/良/中/差）
+  - 支持基金间健康评分对比
+  - 数据来源：GET /api/v1/analysis/health-score/{fundCode}
+-->
 <template>
   <div class="page-container health-score-page">
     <!-- 返回导航 -->
@@ -137,10 +146,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, markRaw } from 'vue'
+import { ref, onMounted, onUnmounted, nextTick, markRaw } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getHealthScore } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import {
   ArrowLeft, InfoFilled, TrendCharts, Warning, User,
   PieChart, Coin, Discount
@@ -402,9 +411,19 @@ function getDimDesc(key, score) {
   return dimDesc.low
 }
 
+// 使用命名函数以便 onUnmounted 移除监听器（匿名函数无法移除会导致内存泄漏）
+function handleResize() {
+  radarChart?.resize()
+}
+
 onMounted(() => {
   fetchScore()
-  window.addEventListener('resize', () => radarChart?.resize())
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  if (radarChart) { radarChart.dispose(); radarChart = null }
 })
 </script>
 

@@ -85,25 +85,50 @@ Page({
     this.fetchAll()
   },
 
+  onPullDownRefresh() {
+    this.fetchAll().finally(() => {
+      wx.stopPullDownRefresh()
+    })
+  },
+
+  // 先清除已有定时器再创建，防止 onShow 重复调用导致多个定时器同时运行
   onShow() {
+    if (this.refreshTimer) clearInterval(this.refreshTimer)
+    const fundName = this.data.fundInfo ? this.data.fundInfo.fundName : ''
     this.refreshTimer = createRefreshTimer(() => {
       this.fetchEstimate()
-    }, 5000)
+    }, 5000, fundName)
   },
 
   onHide() {
     if (this.refreshTimer) { clearInterval(this.refreshTimer); this.refreshTimer = null }
   },
 
+  // 页面卸载时清理定时器和所有 ECharts 实例，防止内存泄漏
   onUnload() {
     if (this.refreshTimer) { clearInterval(this.refreshTimer); this.refreshTimer = null }
+    if (this.navChart) { this.navChart.dispose(); this.navChart = null }
+    if (this.allocationChart) { this.allocationChart.dispose(); this.allocationChart = null }
+    if (this.drawdownChart) { this.drawdownChart.dispose(); this.drawdownChart = null }
   },
 
+  /**
+   * 并发加载基金详情页所有数据
+   * 包括：估值、自选状态、净值走势、日收益率、批量分析、持仓、回撤、基金基本信息
+   * @returns {Promise} 基金基本信息请求的 Promise（用于下拉刷新结束判断）
+   */
   fetchAll() {
     this.setData({ loading: true })
     const code = this.data.code
 
-    api.getFundDetail(code).then(res => {
+    this.fetchEstimate().then(() => this.checkWatchlistStatus())
+    this.fetchNav()
+    this.fetchDailyReturns()
+    this.fetchBatchAnalysis()
+    this.fetchHoldings()
+    this.fetchDrawdown()
+
+    return api.getFundDetail(code).then(res => {
       const info = { ...res, fundTypeName: getFundTypeName(res.fundType) }
       this.setData({
         fundInfo: info,
@@ -114,17 +139,12 @@ Page({
       })
       wx.setNavigationBarTitle({ title: res.fundName || '基金详情' })
     }).catch(() => { this.setData({ loading: false }) })
-
-    this.fetchEstimate()
-    this.fetchNav()
-    this.fetchDailyReturns()
-    // 使用批量接口一次获取所有分析数据
-    this.fetchBatchAnalysis()
-    this.fetchHoldings()
-    this.fetchDrawdown()
-    this.checkWatchlistStatus()
   },
 
+  /**
+   * 批量获取收益、风险、健康度数据（一次请求）
+   * 失败时降级为三个独立串行请求
+   */
   fetchBatchAnalysis() {
     api.getBatchAnalysis(this.data.code).then(res => {
       // 处理收益数据
@@ -170,12 +190,14 @@ Page({
     })
   },
 
+  /** 获取基金实时估值数据 */
   fetchEstimate() {
-    api.getFundEstimate(this.data.code).then(res => {
+    return api.getFundEstimate(this.data.code).then(res => {
       this.setData({ estimate: res })
-    }).catch(() => {})
+    }).catch(() => { console.warn('估值数据加载失败') })
   },
 
+  /** 获取基金净值走势数据并渲染图表 */
   fetchNav() {
     this.setData({ navLoading: true })
     const startDate = this.getStartDate(this.data.navPeriod)
@@ -186,6 +208,7 @@ Page({
     }).catch(() => { this.setData({ navLoading: false }) })
   },
 
+  /** 获取基金日收益率列表 */
   fetchDailyReturns() {
     this.setData({ dailyLoading: true })
     const startDate = this.getStartDate(this.data.dailyPeriod)
@@ -199,6 +222,7 @@ Page({
     }).catch(() => { this.setData({ dailyLoading: false }) })
   },
 
+  /** 获取收益分析数据（降级方案，批量接口失败时使用） */
   fetchPerformance() {
     api.getPerformance(this.data.code).then(res => {
       const items = [
@@ -210,9 +234,10 @@ Page({
         { key: 'annualizedReturn', label: '年化收益', value: formatReturn(res.annualizedReturn), colorClass: getReturnClass(res.annualizedReturn) }
       ]
       this.setData({ performance: res, performanceItems: items })
-    }).catch(() => {})
+    }).catch(() => { console.warn('业绩数据加载失败') })
   },
 
+  /** 获取风险指标数据（降级方案，批量接口失败时使用） */
   fetchRiskMetrics() {
     api.getRiskMetrics(this.data.code).then(res => {
       const items = [
@@ -224,9 +249,10 @@ Page({
         { key: 'riskRating', label: '风险等级', value: getRiskLabel(res.riskRating) }
       ]
       this.setData({ riskMetrics: res, riskItems: items })
-    }).catch(() => {})
+    }).catch(() => { console.warn('风险数据加载失败') })
   },
 
+  /** 获取健康度评分数据（降级方案，批量接口失败时使用） */
   fetchHealthScore() {
     api.getHealthScore(this.data.code).then(res => {
       this.setData({
@@ -235,7 +261,7 @@ Page({
           gradeDesc: getGradeDesc(res.grade)
         }
       })
-    }).catch(() => {})
+    }).catch(() => { console.warn('健康度数据加载失败') })
   },
 
   /**
@@ -279,6 +305,7 @@ Page({
   renderAllocationChart(holdings) {
     if (!holdings || holdings.length === 0) return
     try {
+      if (this.allocationChart) { this.allocationChart.dispose(); this.allocationChart = null }
       const echarts = require('../../ec-canvas/echarts')
       const data = holdings.map(h => ({
         name: h.stockName,
@@ -304,7 +331,7 @@ Page({
               tooltip: {
                 trigger: 'item',
                 formatter: '{b}: {d}%',
-                ...require('../../utils/theme').chartTooltipStyle
+                ...require('../../utils/theme').chartTooltipStyle()
               },
               series: [{
                 type: 'pie',
@@ -317,6 +344,7 @@ Page({
                 }
               }]
             })
+            this.allocationChart = chart
             canvas.setChart(chart)
           }
         }
@@ -349,6 +377,7 @@ Page({
   renderDrawdownChart(data) {
     if (!data || data.length === 0) return
     try {
+      if (this.drawdownChart) { this.drawdownChart.dispose(); this.drawdownChart = null }
       const echarts = require('../../ec-canvas/echarts')
       const dates = data.map(d => d.navDate)
       const values = data.map(d => Number(d.drawdown))
@@ -361,12 +390,12 @@ Page({
               tooltip: {
                 trigger: 'axis',
                 formatter: '{b}<br/>回撤: {c}%',
-                ...require('../../utils/theme').chartTooltipStyle
+                ...require('../../utils/theme').chartTooltipStyle()
               },
-              xAxis: { type: 'category', data: dates, ...require('../../utils/theme').chartAxisStyle },
+              xAxis: { type: 'category', data: dates, ...require('../../utils/theme').chartAxisStyle() },
               yAxis: {
                 type: 'value',
-                axisLabel: { formatter: '{value}%', ...require('../../utils/theme').chartAxisStyle.axisLabel },
+                axisLabel: { formatter: '{value}%', ...require('../../utils/theme').chartAxisStyle().axisLabel },
                 splitLine: { lineStyle: { color: 'rgba(255,255,255,0.04)' } }
               },
               series: [{
@@ -387,6 +416,7 @@ Page({
               }],
               grid: { left: 60, right: 20, top: 20, bottom: 40 }
             })
+            this.drawdownChart = chart
             canvas.setChart(chart)
           }
         }
@@ -405,6 +435,11 @@ Page({
     this.fetchDrawdown()
   },
 
+  /**
+   * 股票 logo 加载失败时的兜底处理
+   * 标记该持仓 logo 加载失败，并显示股票名称首字符作为替代
+   * @param {object} e - 错误事件，dataset 中包含 index 和 name
+   */
   onLogoError(e) {
     const index = e.currentTarget.dataset.index
     const name = e.currentTarget.dataset.name || ''
@@ -427,7 +462,7 @@ Page({
       if (res && res.inWatchlist) {
         this.fetchHoldingInfo()
       }
-    }).catch(() => {})
+    }).catch(() => { console.warn('自选状态查询失败') })
   },
 
   /**
@@ -495,7 +530,7 @@ Page({
 
       // 获取待确认记录
       this.fetchPendingPurchases()
-    }).catch(() => {})
+    }).catch(() => { console.warn('持仓信息加载失败') })
   },
 
   /**
@@ -511,7 +546,7 @@ Page({
         purchaseAmountText: Number(item.purchaseAmount).toLocaleString()
       }))
       this.setData({ pendingPurchases: pendingList })
-    }).catch(() => {})
+    }).catch(() => { console.warn('待确认记录加载失败') })
   },
 
   /**
@@ -734,9 +769,22 @@ Page({
   toggleWatchlist() {
     const code = this.data.code
     if (this.data.isWatchlisted) {
-      api.removeFromWatchlist(code).then(() => {
-        this.setData({ isWatchlisted: false })
-        wx.showToast({ title: '已取消自选', icon: 'success' })
+      // 确认对话框防止误操作
+      wx.showModal({
+        title: '取消自选',
+        content: `确定将 ${this.data.fundInfo.fundName || code} 从自选中移除吗？`,
+        confirmText: '移除',
+        confirmColor: '#f5222d',
+        success: (res) => {
+          if (res.confirm) {
+            api.removeFromWatchlist(code).then(() => {
+              this.setData({ isWatchlisted: false })
+              wx.showToast({ title: '已取消自选', icon: 'success' })
+            }).catch(() => {
+              wx.showToast({ title: '操作失败', icon: 'none' })
+            })
+          }
+        }
       })
     } else {
       // 先选择买入时间
@@ -775,6 +823,8 @@ Page({
                   }
                 }
                 wx.showToast({ title: msg, icon: 'success', duration: 3000 })
+              }).catch(() => {
+                wx.showToast({ title: '添加失败', icon: 'none' })
               })
             }
           })
@@ -800,7 +850,7 @@ Page({
     api.getWatchlist().then(list => {
       const item = (list || []).find(f => f.fundCode === code)
       const currentAmount = item && item.purchaseAmount ? String(item.purchaseAmount) : ''
-      const hasAutoInvest = item && item.autoInvestEnabled === 1
+      const hasAutoInvest = item && item.autoInvestEnabled != null && item.autoInvestEnabled >= 0 && item.autoInvestAmount > 0
       const autoInvestAmount = item && item.autoInvestAmount ? String(item.autoInvestAmount) : ''
       const autoInvestFreq = item && item.autoInvestFrequency ? item.autoInvestFrequency : 'daily'
 
@@ -865,6 +915,8 @@ Page({
             api.addToWatchlist(code, Number(val), purchaseTimeType).then(() => {
               wx.showToast({ title: '买入金额已更新', icon: 'success' })
               this.fetchEstimate()
+            }).catch(() => {
+              wx.showToast({ title: '更新失败', icon: 'none' })
             })
           }
         })
@@ -910,6 +962,8 @@ Page({
             }
             api.setAutoInvest(code, Number(val), selectedFreq.value).then(() => {
               wx.showToast({ title: '定投已设置', icon: 'success' })
+            }).catch(() => {
+              wx.showToast({ title: '设置失败', icon: 'none' })
             })
           }
         })
@@ -923,6 +977,8 @@ Page({
   _toggleAutoInvest(code) {
     api.toggleAutoInvest(code).then(() => {
       wx.showToast({ title: '操作成功', icon: 'success' })
+    }).catch(() => {
+      wx.showToast({ title: '操作失败', icon: 'none' })
     })
   },
 
@@ -937,12 +993,15 @@ Page({
         if (res.confirm) {
           api.cancelAutoInvest(code).then(() => {
             wx.showToast({ title: '定投已取消', icon: 'success' })
+          }).catch(() => {
+            wx.showToast({ title: '取消失败', icon: 'none' })
           })
         }
       }
     })
   },
 
+  /** 手动触发从后端采集最新持仓数据 */
   collectHoldings() {
     wx.showLoading({ title: '获取中...' })
     api.collectHoldings(this.data.code).then(() => {
@@ -952,22 +1011,36 @@ Page({
     }).catch(() => { wx.hideLoading() })
   },
 
+ /** 刷新持仓列表 */
   refreshHoldings() {
     this.fetchHoldings()
   },
 
+  /**
+   * 切换净值走势的时间周期
+   * @param {object} e - 点击事件，dataset.period 为周期值（1m/3m/6m/1y/all）
+   */
   switchNavPeriod(e) {
     const period = e.currentTarget.dataset.period
     this.setData({ navPeriod: period })
     this.fetchNav()
   },
 
+  /**
+   * 切换日收益率列表的时间周期
+   * @param {object} e - 点击事件，dataset.period 为周期值
+   */
   switchDailyPeriod(e) {
     const period = e.currentTarget.dataset.period
     this.setData({ dailyPeriod: period })
     this.fetchDailyReturns()
   },
 
+  /**
+   * 根据周期代码计算起始日期
+   * @param {string} period - 周期代码：'1m'(1月) / '3m'(3月) / '6m'(6月) / '1y'(1年) / 'all'(10年)
+   * @returns {string} 格式为 'YYYY-MM-DD' 的起始日期
+   */
   getStartDate(period) {
     const now = new Date()
     const map = {
@@ -978,12 +1051,21 @@ Page({
       'all': () => { now.setFullYear(now.getFullYear() - 10) }
     }
     if (map[period]) map[period]()
-    return now.toISOString().split('T')[0]
+    // 使用本地时间而非 UTC，避免凌晨时段日期偏移
+    const y = now.getFullYear()
+    const m = String(now.getMonth() + 1).padStart(2, '0')
+    const d = String(now.getDate()).padStart(2, '0')
+    return `${y}-${m}-${d}`
   },
 
+  /**
+   * 渲染净值走势折线图
+   * @param {Array<{navDate: string, unitNav: string}>} data - 净值数据数组
+   */
   renderNavChart(data) {
     if (!data || data.length === 0) return
     try {
+      if (this.navChart) { this.navChart.dispose(); this.navChart = null }
       const echarts = require('../../ec-canvas/echarts')
       this.setData({
         ecNav: {
@@ -994,9 +1076,9 @@ Page({
             const minVal = Math.min(...values) * 0.998
             const maxVal = Math.max(...values) * 1.002
             chart.setOption({
-              tooltip: { trigger: 'axis', ...require('../../utils/theme').chartTooltipStyle },
-              xAxis: { type: 'category', data: dates, ...require('../../utils/theme').chartAxisStyle },
-              yAxis: { type: 'value', min: minVal, max: maxVal, ...require('../../utils/theme').chartAxisStyle },
+              tooltip: { trigger: 'axis', ...require('../../utils/theme').chartTooltipStyle() },
+              xAxis: { type: 'category', data: dates, ...require('../../utils/theme').chartAxisStyle() },
+              yAxis: { type: 'value', min: minVal, max: maxVal, ...require('../../utils/theme').chartAxisStyle() },
               series: [{
                 type: 'line', data: values, smooth: true, symbol: 'none',
                 lineStyle: { color: '#4f8eff', width: 2 },
@@ -1017,6 +1099,7 @@ Page({
     }
   },
 
+  /** 跳转到健康度评分详情页 */
   goHealthScore() {
     wx.navigateTo({ url: '/pages/health-score/health-score?code=' + this.data.code })
   },

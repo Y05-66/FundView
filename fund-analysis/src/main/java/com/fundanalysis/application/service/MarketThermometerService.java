@@ -44,6 +44,23 @@ public class MarketThermometerService {
     private volatile long cacheTime = 0;
     private static final long CACHE_TTL = 5 * 60 * 1000;
 
+    /** 股票型基金代码缓存：避免每次查询重复执行子查询 */
+    private volatile List<String> stockFundCodes = null;
+    private volatile long stockFundCodesCacheTime = 0;
+    private static final long FUND_CODES_CACHE_TTL = 60 * 60 * 1000; // 1小时
+
+    /** 获取缓存的股票型基金代码列表（用于替代重复子查询） */
+    private List<String> getStockFundCodes() {
+        if (stockFundCodes == null || System.currentTimeMillis() - stockFundCodesCacheTime > FUND_CODES_CACHE_TTL) {
+            List<FundInfoEntity> funds = fundInfoMapper.selectList(
+                    new QueryWrapper<FundInfoEntity>().eq("fund_type", 1).select("fund_code"));
+            stockFundCodes = funds.stream().map(FundInfoEntity::getFundCode).toList();
+            stockFundCodesCacheTime = System.currentTimeMillis();
+            log.info("刷新股票型基金代码缓存: {} 只", stockFundCodes.size());
+        }
+        return stockFundCodes;
+    }
+
     /** 各维度权重：PE百分位40%、股债利差35%、情绪25% */
     private static final double WEIGHT_PE = 0.40;
     private static final double WEIGHT_SPREAD = 0.35;
@@ -63,17 +80,23 @@ public class MarketThermometerService {
         }
         log.info("开始计算市场温度...");
 
-        // 1. 计算全市场PE百分位（以基金涨幅分布代理）
-        BigDecimal pePercentile = calculatePePercentile();
-        log.info("全市场PE百分位: {}", pePercentile);
+        // 预热股票型基金代码缓存
+        getStockFundCodes();
 
-        // 2. 计算股债利差
-        BigDecimal stockBondSpread = calculateStockBondSpread();
-        log.info("股债利差: {}", stockBondSpread);
+        // 并行计算三个维度，减少总耗时
+        java.util.concurrent.CompletableFuture<BigDecimal> peFuture =
+                java.util.concurrent.CompletableFuture.supplyAsync(this::calculatePePercentile);
+        java.util.concurrent.CompletableFuture<BigDecimal> spreadFuture =
+                java.util.concurrent.CompletableFuture.supplyAsync(this::calculateStockBondSpread);
+        java.util.concurrent.CompletableFuture<BigDecimal> sentimentFuture =
+                java.util.concurrent.CompletableFuture.supplyAsync(this::calculateSentimentScore);
 
-        // 3. 计算市场情绪得分
-        BigDecimal sentimentScore = calculateSentimentScore();
-        log.info("市场情绪得分: {}", sentimentScore);
+        java.util.concurrent.CompletableFuture.allOf(peFuture, spreadFuture, sentimentFuture).join();
+
+        BigDecimal pePercentile = peFuture.join();
+        BigDecimal stockBondSpread = spreadFuture.join();
+        BigDecimal sentimentScore = sentimentFuture.join();
+        log.info("PE百分位: {}, 股债利差: {}, 情绪: {}", pePercentile, stockBondSpread, sentimentScore);
 
         // 4. 加权计算综合温度（0-100）
         double rawTemp = pePercentile.doubleValue() * WEIGHT_PE
@@ -123,7 +146,7 @@ public class MarketThermometerService {
                             .eq("is_estimate", 0)
                             .isNotNull("daily_return")
                             .ge("nav_date", LocalDate.now().minusDays(12))
-                            .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = 1")
+                            .in("fund_code", getStockFundCodes())
                             .groupBy("nav_date")
                             .orderByDesc("nav_date")
                             .last("LIMIT 10"));
@@ -172,7 +195,7 @@ public class MarketThermometerService {
                     new QueryWrapper<FundNavEntity>()
                             .select("AVG(unit_nav) as avg_nav")
                             .eq("nav_date", latestDate)
-                            .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = 1")
+                            .in("fund_code", getStockFundCodes())
                             .last("LIMIT 1"))
                     .stream().findFirst().orElse(null);
 
@@ -180,7 +203,7 @@ public class MarketThermometerService {
                     new QueryWrapper<FundNavEntity>()
                             .select("AVG(unit_nav) as avg_nav")
                             .eq("nav_date", yearAgoDate)
-                            .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = 1")
+                            .in("fund_code", getStockFundCodes())
                             .last("LIMIT 1"))
                     .stream().findFirst().orElse(null);
 
@@ -225,7 +248,7 @@ public class MarketThermometerService {
                             .eq("is_estimate", 0)
                             .isNotNull("daily_return")
                             .ge("nav_date", LocalDate.now().minusDays(8))
-                            .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = 1")
+                            .in("fund_code", getStockFundCodes())
                             .groupBy("nav_date")
                             .orderByDesc("nav_date")
                             .last("LIMIT 5"));

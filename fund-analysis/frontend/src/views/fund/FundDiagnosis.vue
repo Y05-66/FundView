@@ -1,3 +1,16 @@
+<!--
+  FundDiagnosis - 基金综合诊断页面
+
+  主要功能：
+  - 基金基本信息展示（名称、代码、类型、规模等）
+  - 多维度健康评分（收益、风险、经理、持仓、规模、费率 6 维度）
+  - 业绩表现分析（收益率、同类排名、基准对比）
+  - 风险指标评估（波动率、最大回撤、夏普比率等）
+  - 基金经理评估（任职年限、管理规模、历史业绩）
+  - AI 智能诊断建议
+
+  路由：/funds/:code/diagnosis
+-->
 <template>
   <div class="page-container fund-diagnosis-page">
     <!-- 返回导航 -->
@@ -196,8 +209,9 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, markRaw } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getFundDetail, getHealthScore, getPerformance, getRiskMetrics, getFundHoldings } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import {
   ArrowLeft, Document, Calendar, CircleCheck, WarningFilled, Warning,
   TrendCharts, User, PieChart, Coin, Discount, Share, Printer,
@@ -679,12 +693,18 @@ function handlePrint() {
   window.print()
 }
 
+function handleResize() {
+  radarChart?.resize()
+}
+
+// resize 监听器使用命名函数，确保 onUnmounted 能正确移除
 onMounted(() => {
   fetchAllData()
-  window.addEventListener('resize', () => radarChart?.resize())
+  window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
   radarChart?.dispose()
   radarChart = null
 })

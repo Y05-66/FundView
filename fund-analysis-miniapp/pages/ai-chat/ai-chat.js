@@ -1,3 +1,17 @@
+/**
+ * AI 智能助手聊天页面
+ *
+ * 基于 WebSocket 流式传输的 AI 对话页面，支持多会话管理和历史消息持久化。
+ * 使用阿里云 DashScope（通义千问）大模型，通过 WebSocket 实现实时流式回复。
+ *
+ * 主要功能：
+ * - WebSocket 流式对话（逐 token 实时展示 AI 回复）
+ * - 多会话管理（新建/切换/删除对话，侧边栏面板）
+ * - 服务端历史消息加载和本地会话名自动命名
+ * - 快捷问题一键发送
+ * - 智能滚动（用户在底部时自动跟随，上滑时保持位置）
+ * - 清空当前会话历史
+ */
 const api = require('../../utils/api')
 const ai = require('../../utils/ai')
 const themeBehavior = require('../../utils/theme-behavior')
@@ -26,6 +40,9 @@ Page({
   onLoad() {
     this.loadSessions()
     this.loadHistory()
+  },
+
+  onHide() {
   },
 
   onUnload() {

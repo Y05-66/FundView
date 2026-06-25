@@ -1,6 +1,6 @@
 <canvas
-  canvas-id="sparkline_{{id}}"
-  id="sparkline_{{id}}"
+  canvas-id="sparkline_{{sparkId}}"
+  id="sparkline_{{sparkId}}"
   type="2d"
   class="sparkline-canvas"
   style="width: {{width}}px; height: {{height}}px;"

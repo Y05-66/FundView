@@ -1,3 +1,11 @@
+<!--
+  SectorRankings - 板块涨跌排行榜，展示行业/概念板块当日表现
+
+  主要功能：
+  - 行业板块与概念板块分类展示，按涨跌幅排序
+  - 板块成分基金详情，支持板块间对比
+  - 数据来源：GET /api/v1/market/sectors/ranking
+-->
 <template>
   <div class="page-container sector-rankings-page">
     <!-- Top Bar -->
@@ -332,13 +340,12 @@ function getBarWidth(pct) {
 
 onMounted(() => {
   fetchSectors()
-  // 预取另一种板块类型，切换时直接用缓存
-  const otherType = sectorType.value === 'concept' ? 'industry' : 'concept'
-  api.get('/admin/sectors/performance', { params: { type: otherType } }).catch(() => {})
+  // 切换板块类型时由 sessionStorage 缓存加速，无需预取
   startAutoRefresh()
 
   // 监听WebSocket数据更新
   unsubscribeWs = dataUpdateWs.on('sector', (data) => {
+    if (!autoRefresh.value) return
     console.log('[SectorRankings] 收到板块数据更新通知', data)
     // 如果更新的是当前显示的板块类型，自动刷新
     if (data.data?.sectorType === sectorType.value || !data.data?.sectorType) {
@@ -491,11 +498,6 @@ onUnmounted(() => {
   &.fall {
     background: rgba(82, 196, 26, 0.06);
     border-color: rgba(82, 196, 26, 0.12);
-  }
-
-  &:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   }
 }
 

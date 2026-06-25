@@ -101,7 +101,9 @@ api.interceptors.response.use(
     if (data.code === 200) {
       // 缓存 GET 请求的响应
       if (response.config.method === 'get') {
-        setCache(response.config.url, response.config.params, data.data)
+        if (data.data != null) {
+          setCache(response.config.url, response.config.params, data.data)
+        }
       }
       return data.data
     }
@@ -121,8 +123,9 @@ api.interceptors.response.use(
       config.__retryCount = 0
     }
 
-    // 检查是否应该重试
+    // 检查是否应该重试（只重试GET请求，避免POST/PUT/DELETE重复执行）
     if (
+      config.method === 'get' &&
       config.__retryCount < RETRY_CONFIG.retries &&
       RETRY_CONFIG.retryCondition(error)
     ) {

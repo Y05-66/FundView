@@ -1,3 +1,16 @@
+/**
+ * 每日龙虎榜页面
+ *
+ * 展示当日涨幅/跌幅前 10 的基金排行，支持展开查看更多和基金类型筛选。
+ * 数据每 5 秒自动刷新，非交易日显示上一个交易日数据。
+ *
+ * 主要功能：
+ * - 涨幅/跌幅排行切换
+ * - 基金类型筛选（股票型/混合型/债券型/QDII）
+ * - 列表展开/收起（默认前 10，可展开加载更多）
+ * - 5 秒倒计时自动刷新
+ * - 数据日期显示（非交易日标注上一个交易日）
+ */
 const { getRankings } = require('../../utils/api')
 const { formatReturn, getReturnClass, getFundTypeName } = require('../../utils/format')
 const { getBeijingTime, getLastTradingDay } = require('../../utils/tradingDay')
@@ -35,6 +48,16 @@ Page({
     this.initPage()
   },
 
+  // 页面隐藏时停止倒计时，显示时重新开始（initPage 不再启动定时器，避免 onLoad+onShow 双重定时器）
+  onHide() {
+    this.stopAutoRefresh()
+  },
+
+  onShow() {
+    this.setData({ countdown: 5 })
+    this.startAutoRefresh()
+  },
+
   onUnload() {
     this.stopAutoRefresh()
   },
@@ -49,15 +72,15 @@ Page({
     const dataDate = getLastTradingDay(getBeijingTime())
     this.setData({ dataDate: dataDate })
 
-    // 直接获取数据
+    // 直接获取数据（定时器由 onShow 管理）
     this.fetchRanking()
-    this.startAutoRefresh()
   },
 
   startAutoRefresh() {
+    clearInterval(this.countdownTimer)
     this.countdownTimer = setInterval(() => {
       this.setData({ countdown: this.data.countdown - 1 })
-      if (this.data.countdown <= 0) {
+      if (this.data.countdown <= 1) {
         this.setData({ countdown: 5 })
         this.fetchRanking()
       }

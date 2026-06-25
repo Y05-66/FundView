@@ -1,3 +1,15 @@
+<!--
+  Attribution - 基金业绩归因分析页面
+
+  主要功能：
+  - 资产配置归因（大类资产配置对收益的贡献）
+  - 行业配置归因（各行业板块对收益的贡献度）
+  - 个股选择归因（个股选择带来的超额收益）
+  - 交互效应分析（配置与选择的交叉影响）
+  - 归因结果可视化（堆叠柱状图、饼图等）
+
+  路由：/funds/:code/attribution
+-->
 <template>
   <div class="page-container attribution-page">
     <div class="card dark-card">
@@ -152,7 +164,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getAttribution, getFundDetail } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft, PieChart, TrendCharts, Connection } from '@element-plus/icons-vue'
 
 /**

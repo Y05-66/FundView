@@ -1,3 +1,16 @@
+/**
+ * 板块涨跌排行页面
+ *
+ * 展示概念板块和行业板块的实时涨跌排行，支持自动刷新和排序切换。
+ * 热门板块自动标记高亮显示。
+ *
+ * 主要功能：
+ * - 概念板块/行业板块切换
+ * - 涨跌幅排行榜展示（带涨跌条形图）
+ * - 涨跌幅排序切换（升序/降序）
+ * - 热门板块标记和快速筛选（AI、半导体、新能源等热点概念）
+ * - 5 秒自动刷新实时数据
+ */
 const { getSectorPerformance } = require('../../utils/api')
 const { formatChange, formatMoney, getReturnClass } = require('../../utils/format')
 const themeBehavior = require('../../utils/theme-behavior')
@@ -43,6 +56,7 @@ Page({
   },
 
   startAutoRefresh() {
+    clearInterval(this.timer)
     this.timer = setInterval(() => {
       this.fetchSectors()
     }, 5000)

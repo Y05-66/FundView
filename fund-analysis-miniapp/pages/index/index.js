@@ -26,6 +26,7 @@ Page({
     searchKeyword: '',
     filterType: null,
     showSuggestions: false,  // 是否显示搜索建议下拉框
+    noResults: false,        // 搜索无结果
     suggestions: [],         // 搜索建议列表（热门基金或匹配结果）
     searchHistory: [],       // 搜索历史列表
     fundList: [],
@@ -42,10 +43,16 @@ Page({
     this.fetchFunds()
     this.loadSearchHistory()
     this.preloadHotFunds()
+    this._skipNextRefresh = true
   },
 
   onShow() {
+    if (this.refreshTimer) clearInterval(this.refreshTimer)
     this.refreshTimer = createRefreshTimer(() => {
+      if (this._skipNextRefresh) {
+        this._skipNextRefresh = false
+        return
+      }
       this.fetchFunds(true)
     }, 5000)
   },
@@ -62,6 +69,19 @@ Page({
       clearInterval(this.refreshTimer)
       this.refreshTimer = null
     }
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = null
+    }
+  },
+
+  // 下拉刷新：重新加载分类和基金列表
+  onPullDownRefresh() {
+    this.setData({ page: 1, hasMore: true, fundList: [] })
+    Promise.all([
+      this.fetchCategoryStats(),
+      this.fetchFunds()
+    ]).finally(() => wx.stopPullDownRefresh())
   },
 
   fetchCategoryStats() {
@@ -221,10 +241,11 @@ Page({
         }))
         this.setData({
           suggestions: suggestions,
-          showSuggestions: suggestions.length > 0
+          showSuggestions: true,
+          noResults: suggestions.length === 0
         })
       }).catch(() => {
-        this.setData({ suggestions: [], showSuggestions: false })
+        this.setData({ suggestions: [], showSuggestions: false, noResults: false })
       })
     }, 300)
   },

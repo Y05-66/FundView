@@ -196,7 +196,6 @@ class DataUpdateWebSocket {
 
     this.isConnected = false
     this.reconnectAttempts = 0
-    this.listeners.clear()
   }
 
   /**

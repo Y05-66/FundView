@@ -7,9 +7,11 @@ import com.fundanalysis.application.service.DataSchedulerService;
 import com.fundanalysis.application.service.FundClassificationService;
 import com.fundanalysis.application.service.SectorClassificationService;
 import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
+import com.fundanalysis.infrastructure.persistence.mapper.SysUserRoleMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
@@ -26,6 +28,28 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * 管理后台控制器
+ *
+ * <p>提供系统管理相关的 REST 接口，仅管理员可访问。</p>
+ *
+ * <p>主要职责：</p>
+ * <ul>
+ *   <li>数据采集管理：触发基金信息、净值、持仓数据的采集</li>
+ *   <li>基金分类管理：基金分类统计、板块标签、板块行情</li>
+ *   <li>Redis 缓存管理：查看缓存键、清理非项目数据、清空项目缓存</li>
+ *   <li>系统统计：查看采集状态和系统统计数据</li>
+ *   <li>股票 Logo 获取：根据股票代码获取公司官网 favicon</li>
+ * </ul>
+ *
+ * <p>权限说明：写操作（POST/PUT/DELETE）需要管理员权限（ADMIN 角色），
+ * 读操作（GET）部分公开，部分需要管理员权限。</p>
+ *
+ * @see DataCollectionService 数据采集服务
+ * @see DataSchedulerService 数据调度服务
+ * @see FundClassificationService 基金分类服务
+ * @see SectorClassificationService 板块分类服务
+ */
 @Slf4j
 @Tag(name = "管理后台", description = "系统管理接口")
 @RestController
@@ -33,12 +57,42 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class AdminController {
 
+    /** 数据采集服务，负责从东方财富抓取基金信息、净值、持仓等数据 */
     private final DataCollectionService dataCollectionService;
+
+    /** 数据调度服务，负责定时任务和过期数据清理 */
     private final DataSchedulerService dataSchedulerService;
+
+    /** 基金分类服务，负责基金类型分类和主题基金归类 */
     private final FundClassificationService classificationService;
+
+    /** 板块分类服务，负责板块标签和板块行情计算 */
     private final SectorClassificationService sectorClassificationService;
+
+    /** 数据源接口，用于获取板块行情等实时数据 */
     private final FundDataSourcePort dataSource;
+
+    /** Redis 缓存服务 */
     private final com.fundanalysis.common.util.RedisCacheService redisCacheService;
+
+    /** 用户角色 Mapper，用于管理员权限校验 */
+    private final SysUserRoleMapper sysUserRoleMapper;
+
+    /**
+     * 校验当前用户是否为管理员
+     * @return 如果是管理员返回 null，否则返回错误响应
+     */
+    private ApiResponse<String> checkAdmin(HttpServletRequest request) {
+        Object userIdObj = request.getAttribute("userId");
+        if (userIdObj == null) {
+            return ApiResponse.error(401, "未登录");
+        }
+        Long userId = Long.valueOf(userIdObj.toString());
+        if (!sysUserRoleMapper.hasRole(userId, "ADMIN")) {
+            return ApiResponse.error(403, "需要管理员权限");
+        }
+        return null;
+    }
 
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
@@ -46,9 +100,19 @@ public class AdminController {
     // 缓存股票代码 -> 公司官网域名
     private final ConcurrentHashMap<String, String> companyWebsiteCache = new ConcurrentHashMap<>();
 
+    /**
+     * 触发全量基金信息采集
+     *
+     * <p>异步从东方财富采集所有基金的基本信息，采集完成后自动执行基金分类。</p>
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 任务启动状态
+     */
     @Operation(summary = "触发全量基金信息采集")
     @PostMapping("/collect/fund-info")
-    public ApiResponse<String> triggerFundInfoCollection() {
+    public ApiResponse<String> triggerFundInfoCollection(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return authErr;
         if (dataCollectionService.isCollecting()) {
             return ApiResponse.ok("采集任务正在进行中", "RUNNING");
         }
@@ -67,10 +131,22 @@ public class AdminController {
         return ApiResponse.ok("基金信息采集任务已启动", "STARTED");
     }
 
+    /**
+     * 触发净值数据采集
+     *
+     * <p>异步采集排名靠前的基金净值数据。</p>
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @param limit   采集数量限制，默认 100
+     * @return 任务启动状态
+     */
     @Operation(summary = "触发净值数据采集")
     @PostMapping("/collect/nav")
     public ApiResponse<String> triggerNavCollection(
+            HttpServletRequest request,
             @Parameter(description = "采集数量限制") @RequestParam(defaultValue = "100") int limit) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return authErr;
         if (dataCollectionService.isCollecting()) {
             return ApiResponse.ok("采集任务正在进行中", "RUNNING");
         }
@@ -96,14 +172,26 @@ public class AdminController {
      */
     @Operation(summary = "清理过期数据", description = "删除与前一天数据相同的今日记录")
     @PostMapping("/clear-stale-data")
-    public ApiResponse<Integer> clearStaleData() {
+    public ApiResponse<Integer> clearStaleData(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return (ApiResponse) authErr;
         int deleted = dataSchedulerService.clearStaleData();
         return ApiResponse.ok("清理完成", deleted);
     }
 
+    /**
+     * 查看 Redis 缓存键
+     *
+     * <p>列出所有 Redis 缓存键及其类型，用于缓存诊断。</p>
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 缓存键统计信息
+     */
     @Operation(summary = "查看 Redis 缓存键", description = "列出所有 Redis 缓存键及其类型")
     @GetMapping("/redis/keys")
-    public ApiResponse<Map<String, Object>> getRedisKeys() {
+    public ApiResponse<Map<String, Object>> getRedisKeys(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return (ApiResponse) authErr;
         try {
             var keys = redisCacheService.getAllKeys();
             long projectKeys = keys.stream().filter(k -> k.startsWith("fund:")).count();
@@ -120,9 +208,19 @@ public class AdminController {
         }
     }
 
+    /**
+     * 清理非项目 Redis 数据
+     *
+     * <p>删除不属于本项目（不以 fund: 为前缀）的 Redis 键。</p>
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 清理结果，包含删除的键数量和列表
+     */
     @Operation(summary = "清理非项目 Redis 数据", description = "删除不属于本项目的 Redis 键")
     @PostMapping("/redis/clean")
-    public ApiResponse<Map<String, Object>> cleanNonProjectKeys() {
+    public ApiResponse<Map<String, Object>> cleanNonProjectKeys(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return (ApiResponse) authErr;
         try {
             var allKeys = redisCacheService.getAllKeys();
             var nonProjectKeys = allKeys.stream()
@@ -148,37 +246,74 @@ public class AdminController {
         }
     }
 
+    /**
+     * 清空所有项目 Redis 缓存
+     *
+     * <p>删除所有以 fund: 为前缀的项目缓存数据。</p>
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 操作结果
+     */
     @Operation(summary = "清空所有 Redis 缓存", description = "删除所有 fund: 前缀的项目缓存")
     @PostMapping("/redis/flush")
-    public ApiResponse<String> flushProjectCache() {
+    public ApiResponse<String> flushProjectCache(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return authErr;
         try {
-            redisCacheService.deleteByPrefix("");
+            redisCacheService.deleteByPrefix("fund:");
             return ApiResponse.ok("项目缓存已清空", "OK");
         } catch (Exception e) {
             return ApiResponse.error(500, "清空缓存失败: " + e.getMessage());
         }
     }
 
+    /**
+     * 触发单只基金净值采集
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @param code    基金代码
+     * @return 采集的净值记录数
+     */
     @Operation(summary = "触发单只基金净值采集")
     @PostMapping("/collect/nav/{code}")
     public ApiResponse<Integer> triggerSingleNavCollection(
+            HttpServletRequest request,
             @Parameter(description = "基金代码") @PathVariable String code) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return (ApiResponse) authErr;
         int count = dataCollectionService.collectFundNav(code);
         return ApiResponse.ok("已采集 " + count + " 条净值数据", count);
     }
 
+    /**
+     * 获取当前数据采集状态
+     *
+     * @return 采集状态信息
+     */
     @Operation(summary = "获取采集状态")
     @GetMapping("/collect/status")
     public ApiResponse<Map<String, String>> getCollectionStatus() {
         return ApiResponse.ok(dataCollectionService.getCollectionStatus());
     }
 
+    /**
+     * 获取系统统计数据
+     *
+     * @return 系统统计信息，包含基金数量、净值记录数等
+     */
     @Operation(summary = "获取系统统计")
     @GetMapping("/statistics")
     public ApiResponse<Map<String, Object>> getStatistics() {
         return ApiResponse.ok(dataCollectionService.getStatistics());
     }
 
+    /**
+     * 获取基金分类统计
+     *
+     * <p>返回各基金类型的数量统计，缓存 30 分钟。</p>
+     *
+     * @return 基金类型 -> 数量的 Map
+     */
     @Operation(summary = "获取基金分类统计")
     @GetMapping("/classification")
     public ApiResponse<Map<String, Long>> getClassification() {
@@ -194,37 +329,71 @@ public class AdminController {
         return ApiResponse.ok(result);
     }
 
+    /**
+     * 获取所有基金类别
+     *
+     * @return 基金类别列表
+     */
     @Operation(summary = "获取所有基金类别")
     @GetMapping("/categories")
     public ApiResponse<List<FundClassificationService.FundCategory>> getCategories() {
         return ApiResponse.ok(classificationService.getAllCategories());
     }
 
+    /**
+     * 获取主题基金列表
+     *
+     * @return 主题 -> 基金列表的 Map
+     */
     @Operation(summary = "获取主题基金")
     @GetMapping("/themes")
     public ApiResponse<Map<String, List<FundInfoEntity>>> getThemeFunds() {
         return ApiResponse.ok(classificationService.getThemeFunds());
     }
 
+    /**
+     * 触发全量基金分类
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 分类结果消息
+     */
     @Operation(summary = "触发基金分类")
     @PostMapping("/classify")
-    public ApiResponse<String> triggerClassification() {
+    public ApiResponse<String> triggerClassification(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return authErr;
         int count = classificationService.classifyAllFunds();
         return ApiResponse.ok("已分类 " + count + " 只基金", "SUCCESS");
     }
 
+    /**
+     * 获取所有板块列表
+     *
+     * @return 板块信息列表
+     */
     @Operation(summary = "获取所有板块列表")
     @GetMapping("/sectors")
     public ApiResponse<List<SectorClassificationService.SectorInfo>> getAllSectors() {
         return ApiResponse.ok(sectorClassificationService.getAllSectors());
     }
 
+    /**
+     * 获取板块统计数据
+     *
+     * @return 板块 -> 基金数量的 Map
+     */
     @Operation(summary = "获取板块统计")
     @GetMapping("/sectors/statistics")
     public ApiResponse<Map<String, Integer>> getSectorStatistics() {
         return ApiResponse.ok(sectorClassificationService.getSectorStatistics());
     }
 
+    /**
+     * 获取指定板块的基金列表
+     *
+     * @param sector 板块名称
+     * @return 该板块下的基金列表
+     */
     @Operation(summary = "获取指定板块的基金列表")
     @GetMapping("/sectors/{sector}")
     public ApiResponse<List<FundInfoEntity>> getFundsBySector(
@@ -232,29 +401,55 @@ public class AdminController {
         return ApiResponse.ok(sectorClassificationService.getFundsBySector(sector));
     }
 
+    /**
+     * 为所有基金打板块标签
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @return 标签结果消息
+     */
     @Operation(summary = "为所有基金打板块标签")
     @PostMapping("/tag-sectors")
-    public ApiResponse<String> tagAllFunds() {
+    public ApiResponse<String> tagAllFunds(HttpServletRequest request) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return authErr;
         int count = sectorClassificationService.tagAllFunds();
         return ApiResponse.ok("已为 " + count + " 只基金打上板块标签", "SUCCESS");
     }
 
+    /**
+     * 触发单只基金持仓数据采集
+     *
+     * @param request HTTP 请求（需管理员权限）
+     * @param code    基金代码
+     * @return 采集的持仓记录数
+     */
     @Operation(summary = "触发单只基金持仓采集")
     @PostMapping("/collect/holding/{code}")
     public ApiResponse<Integer> triggerHoldingCollection(
+            HttpServletRequest request,
             @Parameter(description = "基金代码") @PathVariable String code) {
+        ApiResponse<String> authErr = checkAdmin(request);
+        if (authErr != null) return (ApiResponse) authErr;
         int count = dataCollectionService.collectFundHoldings(code);
         return ApiResponse.ok("已采集 " + count + " 条持仓数据", count);
     }
 
 
 
-    /** 板块行情缓存（数据库计算结果） */
+    /** 板块行情缓存（数据库计算结果），key 为板块类型（concept/industry） */
     private final ConcurrentHashMap<String, List<Map<String, String>>> sectorDbCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Long> sectorDbCacheTime = new ConcurrentHashMap<>();
-    private static final long SECTOR_DB_CACHE_TTL_MS = 600_000; // 10分钟
 
-    /** 启动时预热板块缓存 */
+    /** 板块行情缓存时间戳 */
+    private final ConcurrentHashMap<String, Long> sectorDbCacheTime = new ConcurrentHashMap<>();
+
+    /** 板块行情数据库缓存有效期：10 分钟 */
+    private static final long SECTOR_DB_CACHE_TTL_MS = 600_000;
+
+    /**
+     * 启动时预热板块缓存
+     *
+     * <p>异步预取概念板块和行业板块的行情数据，减少首次请求延迟。</p>
+     */
     @jakarta.annotation.PostConstruct
     public void warmupSectorCache() {
         java.util.concurrent.CompletableFuture.runAsync(() -> {
@@ -278,6 +473,15 @@ public class AdminController {
         });
     }
 
+    /**
+     * 获取板块实时行情
+     *
+     * <p>获取概念板块或行业板块的实时涨跌幅。优先从东方财富 API 获取，
+     * 失败时从数据库计算（缓存 10 分钟）。结果缓存到 Redis（5 分钟）。</p>
+     *
+     * @param type 板块类型：concept（概念板块）或 industry（行业板块）
+     * @return 板块行情数据列表
+     */
     @Operation(summary = "获取板块行情", description = "获取概念板块或行业板块实时涨跌幅")
     @GetMapping("/sectors/performance")
     public ApiResponse<List<Map<String, String>>> getSectorPerformance(
@@ -313,9 +517,19 @@ public class AdminController {
         return ApiResponse.ok(result);
     }
 
-    // 缓存股票代码 -> Logo图片字节
+    /** 股票 Logo 缓存，key 为股票代码，value 为图片字节（null 表示已尝试但未找到） */
     private final ConcurrentHashMap<String, byte[]> logoBytesCache = new ConcurrentHashMap<>();
 
+    /**
+     * 获取股票公司 Logo
+     *
+     * <p>根据股票代码获取公司官网 favicon，支持 A 股、港股、美股。
+     * 获取策略：公司官网 favicon -> icon.horse 代理 -> favicon.im 服务 -> Yahoo Finance。
+     * 结果缓存 7 天。</p>
+     *
+     * @param stockCode 股票代码
+     * @return Logo 图片二进制数据，未找到返回 404
+     */
     @Operation(summary = "获取股票公司Logo", description = "根据股票代码获取公司官网favicon，返回图片二进制")
     @GetMapping("/stock-logo/{stockCode}")
     public org.springframework.http.ResponseEntity<byte[]> getStockLogo(

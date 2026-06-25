@@ -74,6 +74,9 @@ public class FundInfoDto {
     @Schema(description = "当日涨幅(%)")
     private BigDecimal dailyReturn;
 
+    @Schema(description = "近1周收益(%)")
+    private BigDecimal return1w;
+
     @Schema(description = "近1月收益(%)")
     private BigDecimal return1m;
 

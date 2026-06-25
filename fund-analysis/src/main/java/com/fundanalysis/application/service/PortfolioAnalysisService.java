@@ -125,16 +125,29 @@ public class PortfolioAnalysisService {
             // 计算最大回撤
             BigDecimal maxDrawdown = calculateMaxDrawdown(navValues);
 
-            // 计算夏普比率（简化：(收益率 - 无风险利率) / 波动率，无风险利率假设2.5%年化）
+            // 计算夏普比率（(年化收益率 - 无风险利率) / 年化波动率，无风险利率假设2.5%年化）
             BigDecimal riskFreeRate = new BigDecimal("0.025");
-            BigDecimal annualizedReturn = latestNav.getDailyReturn()
-                    .multiply(new BigDecimal("252"))
-                    .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+            // 使用30天平均日收益率年化，而非单日收益
+            BigDecimal avgDailyReturn = BigDecimal.ZERO;
+            if (navValues.size() >= 2) {
+                BigDecimal sumReturn = BigDecimal.ZERO;
+                for (int i = 1; i < navValues.size(); i++) {
+                    if (navValues.get(i - 1).compareTo(BigDecimal.ZERO) > 0) {
+                        sumReturn = sumReturn.add(navValues.get(i).subtract(navValues.get(i - 1))
+                                .divide(navValues.get(i - 1), 10, RoundingMode.HALF_UP));
+                    }
+                }
+                avgDailyReturn = sumReturn.divide(new BigDecimal(navValues.size() - 1), 10, RoundingMode.HALF_UP);
+            }
+            BigDecimal annualizedReturn = avgDailyReturn.multiply(new BigDecimal("252"))
+                    .setScale(4, RoundingMode.HALF_UP);
             BigDecimal annualizedVol = volatility.multiply(new BigDecimal("16")) // sqrt(252) ≈ 15.87，取近似16
-                    .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP);
+                    .setScale(4, RoundingMode.HALF_UP);
             BigDecimal sharpe = BigDecimal.ZERO;
             if (annualizedVol.compareTo(BigDecimal.ZERO) > 0) {
-                sharpe = annualizedReturn.subtract(riskFreeRate)
+                // annualizedReturn 为小数形式（0.252 = 25.2%），annualizedVol 为百分比形式（24 = 24%）
+                // 需要统一为同一单位后再计算夏普比率
+                sharpe = annualizedReturn.multiply(BigDecimal.valueOf(100)).subtract(riskFreeRate.multiply(BigDecimal.valueOf(100)))
                         .divide(annualizedVol, 4, RoundingMode.HALF_UP);
             }
 
@@ -142,8 +155,8 @@ public class PortfolioAnalysisService {
             totalVolatility = totalVolatility.add(volatility);
             totalSharpe = totalSharpe.add(sharpe);
 
-            // 记录最差回撤
-            if (maxDrawdown.compareTo(worstDrawdown) < 0) {
+            // 记录最差回撤（正值，越大越差）
+            if (maxDrawdown.compareTo(worstDrawdown) > 0) {
                 worstDrawdown = maxDrawdown;
             }
 
@@ -318,7 +331,7 @@ public class PortfolioAnalysisService {
             }
         }
 
-        return maxDrawdown;
+        return maxDrawdown.negate();
     }
 
     /**

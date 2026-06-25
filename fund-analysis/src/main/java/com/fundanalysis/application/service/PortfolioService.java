@@ -29,6 +29,7 @@ public class PortfolioService {
     private final UserPortfolioMapper portfolioMapper;
     private final UserPortfolioItemMapper portfolioItemMapper;
     private final FundNavMapper fundNavMapper;
+    private final FundDataService fundDataService;
 
     /**
      * 获取用户的所有组合
@@ -78,25 +79,34 @@ public class PortfolioService {
                         .eq("portfolio_id", portfolioId)
                         .orderByDesc("weight"));
 
+        // 批量获取最新净值（避免N+1查询）
+        List<String> fundCodes = items.stream()
+                .map(UserPortfolioItemEntity::getFundCode)
+                .collect(Collectors.toList());
+        Map<String, BigDecimal> navMap = new HashMap<>();
+        if (!fundCodes.isEmpty()) {
+            List<com.fundanalysis.api.dto.FundNavDto> navs = fundDataService.getLatestNavs(fundCodes);
+            for (com.fundanalysis.api.dto.FundNavDto nav : navs) {
+                if (nav.getUnitNav() != null) {
+                    navMap.put(nav.getFundCode(), nav.getUnitNav());
+                }
+            }
+        }
+
         // 更新每个持仓的最新净值和市值
         BigDecimal totalValue = BigDecimal.ZERO;
         for (UserPortfolioItemEntity item : items) {
-            FundNavEntity latestNav = fundNavMapper.selectOne(
-                    new QueryWrapper<FundNavEntity>()
-                            .eq("fund_code", item.getFundCode())
-                            .eq("is_estimate", 0)
-                            .orderByDesc("nav_date")
-                            .last("LIMIT 1"));
-            if (latestNav != null && latestNav.getUnitNav() != null) {
-                item.setLatestNav(latestNav.getUnitNav());
+            BigDecimal latestNav = navMap.get(item.getFundCode());
+            if (latestNav != null) {
+                item.setLatestNav(latestNav);
                 if (item.getCurrentShares() != null && item.getCurrentShares().compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal value = item.getCurrentShares().multiply(latestNav.getUnitNav())
+                    BigDecimal value = item.getCurrentShares().multiply(latestNav)
                             .setScale(2, RoundingMode.HALF_UP);
                     item.setCurrentValue(value);
                     totalValue = totalValue.add(value);
 
                     if (item.getBuyNav() != null && item.getBuyNav().compareTo(BigDecimal.ZERO) > 0) {
-                        BigDecimal returnRate = latestNav.getUnitNav().subtract(item.getBuyNav())
+                        BigDecimal returnRate = latestNav.subtract(item.getBuyNav())
                                 .divide(item.getBuyNav(), 4, RoundingMode.HALF_UP)
                                 .multiply(new BigDecimal("100"));
                         item.setReturnRate(returnRate);
@@ -105,7 +115,7 @@ public class PortfolioService {
             }
         }
 
-        // 更新组合总市值
+        // 计算组合总市值（仅用于返回，不写入数据库——GET 请求不应有副作用）
         portfolio.setCurrentValue(totalValue);
         if (portfolio.getTotalAmount() != null && portfolio.getTotalAmount().compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal totalReturn = totalValue.subtract(portfolio.getTotalAmount())
@@ -113,7 +123,6 @@ public class PortfolioService {
                     .multiply(new BigDecimal("100"));
             portfolio.setTotalReturn(totalReturn);
         }
-        portfolioMapper.updateById(portfolio);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", portfolio.getId());

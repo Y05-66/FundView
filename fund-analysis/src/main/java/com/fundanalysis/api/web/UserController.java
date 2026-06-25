@@ -56,7 +56,11 @@ public class UserController {
     @GetMapping("/profile")
     public ApiResponse<UserInfoDto> getProfile(HttpServletRequest request) {
         // 从请求属性中获取由 AuthInterceptor 解析并设置的用户 ID
-        Long userId = Long.valueOf((String) request.getAttribute("userId"));
+        Object userIdAttr = request.getAttribute("userId");
+        if (userIdAttr == null) {
+            return ApiResponse.error(401, "未登录");
+        }
+        Long userId = Long.valueOf(userIdAttr.toString());
         return ApiResponse.ok(userService.getUserInfo(userId));
     }
 
@@ -80,8 +84,12 @@ public class UserController {
             HttpServletRequest request,
             @RequestParam(required = false) String nickname,
             @RequestParam(required = false) Integer riskLevel) {
-        Long userId = Long.valueOf((String) request.getAttribute("userId"));
-        userService.updateProfile(userId, nickname, riskLevel);
+        Object userIdAttr2 = request.getAttribute("userId");
+        if (userIdAttr2 == null) {
+            return ApiResponse.error(401, "未登录");
+        }
+        Long userId2 = Long.valueOf(userIdAttr2.toString());
+        userService.updateProfile(userId2, nickname, riskLevel);
         return ApiResponse.ok(null);
     }
 
@@ -103,11 +111,15 @@ public class UserController {
     public ApiResponse<Map<String, String>> uploadAvatar(
             HttpServletRequest request,
             @RequestParam("file") MultipartFile file) {
-        Long userId = Long.valueOf((String) request.getAttribute("userId"));
+        Object userIdAttr3 = request.getAttribute("userId");
+        if (userIdAttr3 == null) {
+            return ApiResponse.error(401, "未登录");
+        }
+        Long userId3 = Long.valueOf(userIdAttr3.toString());
         // 将文件存储到 "avatars" 目录，返回可访问的 URL
         String url = fileStorageService.store(file, "avatars");
         // 上传成功后自动更新用户头像
-        userService.updateAvatar(userId, url);
+        userService.updateAvatar(userId3, url);
         return ApiResponse.ok(Map.of("avatarUrl", url));
     }
 }

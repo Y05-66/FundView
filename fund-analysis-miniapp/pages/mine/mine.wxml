@@ -139,6 +139,16 @@
         <text class="menu-text">市场温度计</text>
         <text class="menu-arrow">></text>
       </view>
+      <view class="menu-item" bindtap="goSectorRotation">
+        <text class="menu-icon">🔄</text>
+        <text class="menu-text">行业轮动</text>
+        <text class="menu-arrow">></text>
+      </view>
+      <view class="menu-item" bindtap="goSimulation" wx:if="{{isLoggedIn}}">
+        <text class="menu-icon">💰</text>
+        <text class="menu-text">模拟交易</text>
+        <text class="menu-arrow">></text>
+      </view>
       <view class="menu-item" bindtap="goAlerts" wx:if="{{isLoggedIn}}">
         <text class="menu-icon">🔔</text>
         <text class="menu-text">我的预警</text>

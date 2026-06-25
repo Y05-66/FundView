@@ -47,7 +47,6 @@ mybatis-plus:
     # 使用 Slf4j 日志实现，避免 StdOutImpl 的性能开销
     log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
     # SQL 日志仅在 DEBUG 级别输出
-    log-prefix: com.baomidou.mybatisplus
 
 # Knife4j
 springdoc:
@@ -66,7 +65,7 @@ knife4j:
 
 # JWT
 jwt:
-  secret: ${JWT_SECRET:fund-analysis-system-jwt-secret-key-2026-change-in-production}
+  secret: ${JWT_SECRET}
   expiration: 86400000  # 24 hours
   refresh-expiration: 604800000  # 7 days
   header: Authorization

@@ -111,10 +111,19 @@ public class SectorClassificationService {
     }};
 
     /**
-     * 获取所有板块列表
+     * 获取所有概念板块列表
      */
     public List<SectorInfo> getAllSectors() {
         return SECTOR_KEYWORDS.entrySet().stream()
+                .map(e -> new SectorInfo(e.getKey(), e.getValue()))
+                .toList();
+    }
+
+    /**
+     * 获取行业板块列表
+     */
+    public List<SectorInfo> getIndustrySectors() {
+        return INDUSTRY_KEYWORDS.entrySet().stream()
                 .map(e -> new SectorInfo(e.getKey(), e.getValue()))
                 .toList();
     }

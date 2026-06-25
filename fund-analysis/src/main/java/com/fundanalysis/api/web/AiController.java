@@ -180,7 +180,7 @@ public class AiController {
     @Operation(summary = "聊天", description = "发送消息获取 AI 完整回复")
     @PostMapping("/chat")
     public ApiResponse<String> chat(
-            @RequestBody ChatRequest request,
+            @jakarta.validation.Valid @RequestBody ChatRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
 
         Long userId = resolveUserId(null, authHeader);

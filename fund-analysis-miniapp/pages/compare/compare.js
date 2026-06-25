@@ -1,3 +1,15 @@
+/**
+ * 基金对比页面
+ *
+ * 支持多只基金（2-5只）的横向对比分析，通过雷达图直观展示风险和健康度差异。
+ *
+ * 主要功能：
+ * - 多基金添加/移除（最多 5 只，基金代码输入）
+ * - 多周期收益对比表格（近1周/1月/3月/1年/年化收益）
+ * - 风险指标雷达图对比（波动率/最大回撤/夏普比率/Beta）
+ * - 健康评分雷达图对比（6 维度：收益/风险/经理/持仓/规模/费率）
+ * - ECharts 雷达图渲染和页面卸载清理
+ */
 const { compareFunds } = require('../../utils/api')
 const { formatReturn, getReturnClass, formatPercent, formatMoney } = require('../../utils/format')
 
@@ -98,6 +110,7 @@ Page({
 
   renderRiskRadar(funds) {
     try {
+      if (this.riskChart) { this.riskChart.dispose(); this.riskChart = null }
       const echarts = require('../../ec-canvas/echarts')
       this.setData({
         ecRisk: {
@@ -132,6 +145,7 @@ Page({
               },
               series: [{ type: 'radar', data: series }]
             })
+            this.riskChart = chart
             canvas.setChart(chart)
           }
         }
@@ -143,6 +157,7 @@ Page({
 
   renderHealthRadar(funds) {
     try {
+      if (this.healthChart) { this.healthChart.dispose(); this.healthChart = null }
       const echarts = require('../../ec-canvas/echarts')
       this.setData({
         ecHealth: {
@@ -179,6 +194,7 @@ Page({
               },
               series: [{ type: 'radar', data: series }]
             })
+            this.healthChart = chart
             canvas.setChart(chart)
           }
         }
@@ -186,5 +202,11 @@ Page({
     } catch (e) {
       console.warn('ECharts not loaded:', e.message)
     }
+  },
+
+  // 清理两个雷达图 ECharts 实例
+  onUnload() {
+    if (this.riskChart) { this.riskChart.dispose(); this.riskChart = null }
+    if (this.healthChart) { this.healthChart.dispose(); this.healthChart = null }
   }
 })

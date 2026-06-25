@@ -9,6 +9,7 @@ import java.util.TimeZone;
 
 /**
  * 基金分析系统启动类
+ * 
  * <p>
  * 整个应用的入口点，负责引导 Spring Boot 应用的启动流程。
  * 该类同时启用了定时任务功能（{@code @EnableScheduling}），用于数据自动采集等定时调度任务。
@@ -23,6 +24,7 @@ import java.util.TimeZone;
  * </p>
  */
 @SpringBootApplication
+
 
 @EnableScheduling
 public class FundAnalysisBootApplication {

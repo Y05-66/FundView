@@ -1,5 +1,17 @@
+<!--
+  FundDetail - 基金详情页面，展示基金全方位信息与交易操作
+
+  主要功能：
+  - NAV净值走势图（支持多周期切换），收益率/风险指标/夏普比率等分析
+  - 持仓明细、基金经理信息、实时估值与买入/卖出操作
+  - 关联功能入口：健康评分、风格漂移、诊断、定投回测
+  - 数据来源：GET /api/v1/funds/{code}, /api/v1/funds/{code}/nav, /analysis/**
+-->
 <template>
   <div class="page-container fund-detail-page">
+    <!-- 面包屑 -->
+    <PageBreadcrumb />
+
     <!-- Header -->
     <div class="detail-header">
       <div class="header-left">
@@ -21,7 +33,19 @@
       </div>
     </div>
 
+    <!-- Tab Navigation -->
+    <div class="detail-tabs">
+      <div v-for="tab in tabs" :key="tab.key"
+           class="tab-item" :class="{ active: activeTab === tab.key }"
+           @click="activeTab = tab.key">
+        {{ tab.label }}
+      </div>
+    </div>
+
     <div v-loading="loading" class="detail-content">
+      <!-- 概览 Tab -->
+      <div v-show="activeTab === 'overview'">
+
       <!-- Real-time Estimate Banner -->
       <div class="estimate-banner" v-if="estimate && estimate.dailyReturn">
         <div class="estimate-status">
@@ -305,6 +329,11 @@
         </div>
       </div>
 
+      </div><!-- /overview -->
+
+      <!-- 分析 Tab -->
+      <div v-show="activeTab === 'analysis'">
+
       <!-- NAV Chart -->
       <div class="card dark-card chart-card">
         <div class="card-header">
@@ -423,6 +452,11 @@
         </div>
       </div>
 
+      </div><!-- /analysis -->
+
+      <!-- 持仓 Tab -->
+      <div v-show="activeTab === 'holdings'">
+
       <!-- 持仓骨架屏 -->
       <SkeletonLoader v-if="!holdingsLoaded" type="list" :rows="5" />
 
@@ -490,6 +524,11 @@
         </div>
       </div>
 
+      </div><!-- /holdings -->
+
+      <!-- 分析 Tab (续) -->
+      <div v-show="activeTab === 'analysis'">
+
       <!-- Historical Percentile -->
       <div class="card dark-card" v-if="percentileData">
         <div class="card-header">
@@ -552,6 +591,11 @@
         </div>
         <div ref="drawdownChartRef" class="chart-container"></div>
       </div>
+
+      </div><!-- /analysis -->
+
+      <!-- 工具 Tab -->
+      <div v-show="activeTab === 'tools'">
 
       <!-- 风格漂移 + 业绩归因 + 持仓穿透 + 基金诊断 快捷入口 -->
       <div class="quick-entry-grid">
@@ -640,12 +684,15 @@
           </div>
         </div>
       </div>
+
+      </div><!-- /tools -->
+
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, h } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getFundDetail, getFundNav, getPerformance, getRiskMetrics, getHealthScore, getBatchAnalysis,
@@ -655,8 +702,9 @@ import {
   getPercentile, getSimilarFunds, getDrawdownData, getBenchmarkComparison
 } from '@/api/fund'
 import SkeletonLoader from '@/components/SkeletonLoader.vue'
+import PageBreadcrumb from '@/components/PageBreadcrumb.vue'
 import { invalidateCache } from '@/utils/cache'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowLeft, ArrowRight, Refresh, Star, Edit, Loading, Search,
@@ -714,8 +762,11 @@ const holdingStatus = ref('')
 const holdingStatusType = ref('info')
 const holdingStatusText = ref('')
 
-// 今天的日期，用于判断是否显示日期标签
-const today = new Date().toISOString().split('T')[0]
+// 今天的日期，使用 computed 保证跨午夜自动更新
+const today = computed(() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+})
 
 const dailyPeriod = ref('1m')
 const dailyReturns = ref([])
@@ -736,7 +787,57 @@ const drawdownPeriods = [
   { value: '3y', label: '近3年' }
 ]
 
-const code = route.params.code
+const code = ref(route.params.code)
+
+// Tab navigation
+const activeTab = ref('overview')
+const tabs = [
+  { key: 'overview', label: '概览' },
+  { key: 'analysis', label: '分析' },
+  { key: 'holdings', label: '持仓' },
+  { key: 'tools', label: '工具' }
+]
+
+// Resize charts when switching tabs to fix hidden container rendering
+watch(activeTab, async () => {
+  await nextTick()
+  if (activeTab.value === 'analysis') {
+    navChart?.resize()
+    drawdownChart?.resize()
+  } else if (activeTab.value === 'holdings') {
+    allocationChart?.resize()
+  }
+})
+
+// 监听路由参数变化，切换基金时重新加载数据
+watch(() => route.params.code, (newCode) => {
+  if (newCode && newCode !== code.value) {
+    code.value = newCode
+    // 重置状态
+    infoLoaded.value = false
+    analysisLoaded.value = false
+    holdingsLoaded.value = false
+    percentileLoaded.value = false
+    drawdownLoaded.value = false
+
+    // Tier 1: 立即加载核心数据
+    fetchDetail()
+    fetchEstimate()
+    fetchAnalysis()
+
+    // Tier 2: 延迟加载非关键数据
+    setTimeout(() => {
+      fetchNav()
+      fetchDailyReturns()
+      fetchHoldings()
+      fetchPercentile()
+      fetchSimilarFunds()
+      fetchDrawdown()
+      checkWatchlistStatus()
+      fetchHoldingInfo()
+    }, 100)
+  }
+})
 
 const periods = [
   { value: '1m', label: '近1月' },
@@ -778,9 +879,12 @@ function getDailyStartDate() {
 async function fetchDetail() {
   loading.value = true
   try {
-    fundInfo.value = await getFundDetail(code)
+    fundInfo.value = await getFundDetail(code.value)
     infoLoaded.value = true
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('加载基金详情失败，请检查基金代码是否正确')
+  }
   finally { loading.value = false }
 }
 
@@ -792,8 +896,8 @@ async function fetchNav(retryCount = 0) {
   try {
     const params = { size: daysMap[navPeriod.value] || 5000, page: 1, startDate: getStartDate() }
     const [navRes, benchmarkRes] = await Promise.all([
-      getFundNav(code, params),
-      getBenchmarkComparison(code, navPeriod.value).catch(() => null)
+      getFundNav(code.value, params),
+      getBenchmarkComparison(code.value, navPeriod.value).catch(() => null)
     ])
     navList = (navRes.records || []).reverse()
     benchmarkData = benchmarkRes?.fundNav || null
@@ -822,7 +926,7 @@ async function fetchDailyReturns(retryCount = 0) {
   try {
     const days = daysMap[dailyPeriod.value]
     const params = { size: days || 5000, page: 1, startDate: getDailyStartDate() }
-    const res = await getFundNav(code, params)
+    const res = await getFundNav(code.value, params)
     dailyReturns.value = res.records || []
 
     if (dailyReturns.value.length === 0 && retryCount === 0) {
@@ -842,7 +946,7 @@ async function fetchAnalysis() {
   analysisLoading.value = true
   try {
     // 使用批量接口一次获取所有分析数据，避免多次API调用
-    const batch = await getBatchAnalysis(code)
+    const batch = await getBatchAnalysis(code.value)
     performance.value = batch.performance
     riskMetrics.value = batch.risk
     healthScore.value = batch.healthScore
@@ -850,11 +954,11 @@ async function fetchAnalysis() {
     console.error('Batch analysis failed, falling back to sequential calls:', e)
     // 降级：串行请求
     try {
-      const perf = await getPerformance(code)
+      const perf = await getPerformance(code.value)
       performance.value = perf
-      const risk = await getRiskMetrics(code)
+      const risk = await getRiskMetrics(code.value)
       riskMetrics.value = risk
-      const health = await getHealthScore(code)
+      const health = await getHealthScore(code.value)
       healthScore.value = health
     } catch (e2) { console.error(e2) }
   }
@@ -867,7 +971,7 @@ async function fetchAnalysis() {
 async function fetchHoldings() {
   holdingsLoading.value = true
   try {
-    const res = await getFundHoldingsWithQuotes(code)
+    const res = await getFundHoldingsWithQuotes(code.value)
     holdings.value = res || []
     // 渲染持仓分布图
     await nextTick()
@@ -922,7 +1026,7 @@ function renderAllocationChart() {
 
 async function fetchEstimate() {
   try {
-    const res = await getFundEstimate(code)
+    const res = await getFundEstimate(code.value)
     if (res && res.fundCode) {
       estimate.value = res
     }
@@ -931,7 +1035,7 @@ async function fetchEstimate() {
 
 async function fetchPercentile() {
   try {
-    const res = await getPercentile(code)
+    const res = await getPercentile(code.value)
     percentileData.value = res
     percentileLoaded.value = true
   } catch (e) { console.error(e) }
@@ -939,7 +1043,7 @@ async function fetchPercentile() {
 
 async function fetchSimilarFunds() {
   try {
-    const res = await getSimilarFunds(code)
+    const res = await getSimilarFunds(code.value)
     similarFunds.value = res || []
   } catch (e) { console.error(e) }
 }
@@ -948,7 +1052,7 @@ async function fetchDrawdown() {
   try {
     const daysMap = { '3m': 90, '6m': 180, '1y': 365, '3y': 1095 }
     const days = daysMap[drawdownPeriod.value] || 365
-    const res = await getDrawdownData(code, days)
+    const res = await getDrawdownData(code.value, days)
     renderDrawdownChart(res || [])
     drawdownLoaded.value = true
   } catch (e) { console.error(e) }
@@ -1003,7 +1107,7 @@ function renderDrawdownChart(data) {
 
 async function checkWatchlistStatus() {
   try {
-    const res = await checkWatchlist(code)
+    const res = await checkWatchlist(code.value)
     isWatchlisted.value = res?.inWatchlist || false
   } catch (e) { /* ignore */ }
 }
@@ -1011,7 +1115,7 @@ async function checkWatchlistStatus() {
 async function toggleWatchlist() {
   try {
     if (isWatchlisted.value) {
-      await removeFromWatchlist(code)
+      await removeFromWatchlist(code.value)
       isWatchlisted.value = false
       ElMessage.success('已从自选中移除')
     } else {
@@ -1084,7 +1188,7 @@ async function toggleWatchlist() {
         return // 用户取消
       }
       if (purchaseAmount == null) return
-      const result = await addToWatchlist(code, purchaseAmount, purchaseTimeType)
+      const result = await addToWatchlist(code.value, purchaseAmount, purchaseTimeType)
       isWatchlisted.value = true
       const timeDesc = purchaseTimeType === 'before_15' ? '当天净值' : '下个交易日净值'
 
@@ -1118,7 +1222,7 @@ async function fetchHoldingInfo() {
     invalidateCache('/users/watchlist/estimates')
 
     const list = await getWatchlist()
-    const item = list.find(f => f.fundCode === code)
+    const item = list.find(f => f.fundCode === code.value)
     if (item) {
       watchlistItem.value = item
       currentHoldingAmount.value = item.purchaseAmount ? `¥${Number(item.purchaseAmount).toLocaleString()}` : '-'
@@ -1212,7 +1316,7 @@ async function showModifyHoldingDialog() {
           return
         }
         instance.confirmButtonLoading = true
-        updateHolding(code, Number(val)).then(() => {
+        updateHolding(code.value, Number(val)).then(() => {
           ElMessage.success('持仓已更新')
           done()
           fetchHoldingInfo()
@@ -1276,7 +1380,7 @@ async function showBuyDialog() {
           return
         }
         instance.confirmButtonLoading = true
-        buyFund(code, Number(val), buyTimeType).then(result => {
+        buyFund(code.value, Number(val), buyTimeType).then(result => {
           ElMessage.success(`买入成功，预计 ${result.confirmDate} 确认`)
           done()
           fetchHoldingInfo()
@@ -1351,7 +1455,7 @@ async function showAutoInvestDialog() {
           return
         }
         instance.confirmButtonLoading = true
-        setAutoInvest(code, Number(val), frequency).then(() => {
+        setAutoInvest(code.value, Number(val), frequency).then(() => {
           ElMessage.success('定投计划已设置')
           done()
           fetchHoldingInfo()
@@ -1379,10 +1483,8 @@ async function handleCancelPurchase(id) {
 
     await cancelPurchase(id)
     ElMessage.success('已撤销')
-    // 延迟刷新，确保后端数据已更新
-    setTimeout(async () => {
-      await fetchHoldingInfo()
-    }, 300)
+    // 刷新持仓信息
+    await fetchHoldingInfo()
   } catch (e) {
     if (e !== 'cancel' && e?.message !== 'cancel') {
       ElMessage.error(e?.response?.data?.message || '撤销失败，只能撤销待确认的买入')
@@ -1410,8 +1512,9 @@ function getFrequencyText(frequency) {
  */
 async function toggleAutoInvestStatus() {
   try {
-    await toggleAutoInvest(code)
-    ElMessage.success(autoInvestInfo.value.enabled ? '定投已暂停' : '定投已恢复')
+    const wasEnabled = autoInvestInfo.value.enabled
+    await toggleAutoInvest(code.value)
+    ElMessage.success(wasEnabled ? '定投已暂停' : '定投已恢复')
     await fetchHoldingInfo()
   } catch (e) {
     ElMessage.error('操作失败')
@@ -1429,7 +1532,7 @@ async function cancelAutoInvestPlan() {
       type: 'warning'
     })
 
-    await cancelAutoInvest(code)
+    await cancelAutoInvest(code.value)
     ElMessage.success('定投计划已删除')
     await fetchHoldingInfo()
   } catch (e) {
@@ -1459,7 +1562,7 @@ async function editPurchaseAmount() {
   // 获取当前自选信息
   try {
     const list = await getWatchlist()
-    const item = list.find(f => f.fundCode === code)
+    const item = list.find(f => f.fundCode === code.value)
     if (item?.purchaseAmount) currentAmount = String(item.purchaseAmount)
     if (item?.autoInvestEnabled === 1) {
       hasAutoInvest = true
@@ -1590,7 +1693,7 @@ async function showEditAmountDialog(currentAmount) {
             return
           }
           if (errEl) errEl.style.display = 'none'
-          addToWatchlist(code, Number(val), purchaseTimeType).then(() => {
+          addToWatchlist(code.value, Number(val), purchaseTimeType).then(() => {
             const timeDesc = purchaseTimeType === 'before_15' ? '当天净值' : '下个交易日净值'
             ElMessage.success(`买入金额已更新为 ${Number(val)} 元，按${timeDesc}计算`)
             done()
@@ -1617,18 +1720,18 @@ async function cancelAutoInvestAction() {
       cancelButtonText: '取消',
       type: 'warning'
     })
-    await cancelAutoInvest(code)
+    await cancelAutoInvest(code.value)
     ElMessage.success('定投已取消')
   } catch { /* 用户取消 */ }
 }
 
 async function collectFundHoldings() {
   try {
-    const count = await collectHoldings(code)
+    const count = await collectHoldings(code.value)
     ElMessage.success(`已采集 ${count || ''} 条持仓数据`)
     // 清除持仓缓存，确保获取最新数据
-    invalidateCache(`/funds/${code}/holding-quotes`)
-    invalidateCache(`/funds/${code}/holding`)
+    invalidateCache(`/funds/${code.value}/holding-quotes`)
+    invalidateCache(`/funds/${code.value}/holding`)
     // 立即刷新持仓数据
     await fetchHoldings()
   } catch (e) { ElMessage.error('采集失败') }
@@ -1794,7 +1897,7 @@ function getGradeTagType(grade) {
 }
 
 function goHealth() {
-  router.push(`/health-score/${code}`)
+  router.push(`/health-score/${code.value}`)
 }
 
 function isUsStockFund() {
@@ -1836,21 +1939,24 @@ const percentileDasharray = computed(() => {
 })
 
 onMounted(() => {
-  // 并行加载所有数据，提升加载速度
+  // Tier 1: 立即加载核心数据
   fetchDetail()
-  fetchAnalysis()
-  // fetchNav 和 fetchDailyReturns 使用相同数据，合并为一个调用
-  fetchNav()
-  fetchDailyReturns()
-  fetchHoldings()
   fetchEstimate()
-  checkWatchlistStatus()
+  fetchAnalysis()
+
+  // Tier 2: 延迟加载非关键数据（下一个事件循环 tick）
+  setTimeout(() => {
+    fetchNav()
+    fetchDailyReturns()
+    fetchHoldings()
+    fetchPercentile()
+    fetchSimilarFunds()
+    fetchDrawdown()
+    checkWatchlistStatus()
+    fetchHoldingInfo()
+  }, 100)
+
   startEstimateRefresh()
-  fetchHoldingInfo()
-  // 新增功能
-  fetchPercentile()
-  fetchSimilarFunds()
-  fetchDrawdown()
   window.addEventListener('resize', handleResize)
 })
 
@@ -1947,6 +2053,42 @@ onUnmounted(() => {
   font-size: 11px;
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
+}
+
+/* Tab Navigation */
+.detail-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.detail-tabs .tab-item {
+  flex: 1;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.detail-tabs .tab-item:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.detail-tabs .tab-item.active {
+  color: var(--text-primary);
+  background: rgba(79, 142, 255, 0.15);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(79, 142, 255, 0.1);
 }
 
 .detail-content {
@@ -2086,11 +2228,11 @@ onUnmounted(() => {
 }
 
 .highlight-value.asset {
-  color: #22c55e;
+  color: var(--success-color);
 }
 
 .highlight-value.shares {
-  color: #f59e0b;
+  color: var(--warning-color);
 }
 
 /* 分割线 */
@@ -2503,7 +2645,7 @@ onUnmounted(() => {
 }
 
 .card-header h3 {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
   margin: 0;
@@ -2937,28 +3079,28 @@ onUnmounted(() => {
 .dialog-label {
   display: block;
   font-size: 13px;
-  color: #8b8b9e;
+  color: var(--text-secondary);
   margin-bottom: 8px;
 }
 
 .dialog-input {
   width: 100%;
   padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--tint-06, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
   border-radius: 8px;
-  color: #e8e8f0;
+  color: var(--text-primary, #e8e8f0);
   font-size: 14px;
   outline: none;
   transition: border-color 0.2s;
 }
 
 .dialog-input:focus {
-  border-color: #4f8eff;
+  border-color: var(--primary-color, #4f8eff);
 }
 
 .dialog-input::placeholder {
-  color: #555;
+  color: var(--text-tertiary, #555);
 }
 
 .dialog-select {
@@ -2967,7 +3109,7 @@ onUnmounted(() => {
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
-  color: #e8e8f0;
+  color: var(--text-primary);
   font-size: 14px;
   outline: none;
   cursor: pointer;
@@ -2982,8 +3124,8 @@ onUnmounted(() => {
 }
 
 .dialog-select option {
-  background: #1a1a2e;
-  color: #e8e8f0;
+  background: var(--card-bg);
+  color: var(--text-primary);
 }
 
 .dialog-tip {

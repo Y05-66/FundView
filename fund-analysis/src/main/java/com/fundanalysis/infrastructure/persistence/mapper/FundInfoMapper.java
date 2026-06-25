@@ -34,7 +34,8 @@ public interface FundInfoMapper extends BaseMapper<FundInfoEntity> {
      * @param keywordTokens 关键词分词后的 token 列表
      * @param offset        分页偏移量
      * @param limit         每页数量
-     * @return 基金信息列表，按日收益率降序排列
+     * @param sortOrder     排序方向（"asc" 升序，其他值降序）
+     * @return 基金信息列表，按日收益率排序
      */
     @Select("<script>" +
             "SELECT fi.* FROM fund_info fi " +
@@ -48,7 +49,11 @@ public interface FundInfoMapper extends BaseMapper<FundInfoEntity> {
             "    </foreach>" +
             "  </if>" +
             "</where>" +
-            "ORDER BY fn.daily_return IS NULL ASC, fn.daily_return DESC, fi.net_asset DESC " +
+            "ORDER BY fn.daily_return IS NULL ASC, " +
+            "<choose>" +
+            "  <when test='sortOrder == \"asc\"'>fn.daily_return ASC</when>" +
+            "  <otherwise>fn.daily_return DESC</otherwise>" +
+            "</choose>, fi.net_asset DESC " +
             "LIMIT #{offset}, #{limit}" +
             "</script>")
     List<FundInfoEntity> selectFundsSortedByDailyReturn(
@@ -58,7 +63,8 @@ public interface FundInfoMapper extends BaseMapper<FundInfoEntity> {
             @Param("keyword") String keyword,
             @Param("keywordTokens") List<String> keywordTokens,
             @Param("offset") int offset,
-            @Param("limit") int limit);
+            @Param("limit") int limit,
+            @Param("sortOrder") String sortOrder);
 
     /**
      * 统计符合条件的基金总数

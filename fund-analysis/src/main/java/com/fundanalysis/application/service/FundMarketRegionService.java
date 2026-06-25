@@ -72,17 +72,49 @@ public class FundMarketRegionService {
 
         LocalDate latestReportDate = latestHolding.getReportDate();
 
+        // 获取前10大持仓
         List<FundHoldingEntity> holdings = fundHoldingMapper.selectList(
                 new QueryWrapper<FundHoldingEntity>()
                         .eq("fund_code", fundCode)
                         .eq("report_date", latestReportDate)
+                        .orderByDesc("holding_ratio")
+                        .last("LIMIT 10")
         );
 
         if (holdings.isEmpty()) {
             return null;
         }
 
-        // 统计各市场持仓占比
+        // 统计前10大持仓中各市场的股票数量
+        int usCount = 0;
+        int hkCount = 0;
+        int euCount = 0;
+
+        for (FundHoldingEntity holding : holdings) {
+            String market = holding.getStockMarket();
+            if (market != null) {
+                if ("US".equals(market)) {
+                    usCount++;
+                } else if (HK_MARKETS.contains(market)) {
+                    hkCount++;
+                } else if (US_EU_MARKETS.contains(market)) {
+                    euCount++;
+                }
+            }
+        }
+
+        // 判断逻辑：前10大持仓中，某市场股票数量 >= 5 只，则归类为该市场基金
+        if (usCount >= 5) {
+            return REGION_US;
+        }
+        if (euCount >= 5) {
+            return REGION_EU;
+        }
+        if (hkCount >= 5) {
+            return REGION_HK;
+        }
+
+        // 如果没有明确的市场倾向，检查持仓占比
         BigDecimal usRatio = BigDecimal.ZERO;
         BigDecimal hkRatio = BigDecimal.ZERO;
         BigDecimal euRatio = BigDecimal.ZERO;
@@ -96,14 +128,12 @@ public class FundMarketRegionService {
             totalRatio = totalRatio.add(ratio);
 
             if (market != null) {
-                if (US_EU_MARKETS.contains(market)) {
-                    if ("US".equals(market)) {
-                        usRatio = usRatio.add(ratio);
-                    } else {
-                        euRatio = euRatio.add(ratio);
-                    }
+                if ("US".equals(market)) {
+                    usRatio = usRatio.add(ratio);
                 } else if (HK_MARKETS.contains(market)) {
                     hkRatio = hkRatio.add(ratio);
+                } else if (US_EU_MARKETS.contains(market)) {
+                    euRatio = euRatio.add(ratio);
                 }
             }
         }
@@ -361,6 +391,7 @@ public class FundMarketRegionService {
      * <p>
      * 用于 RankingController 等需要 SQL 子查询的场景。
      * 优先使用 market_region 字段，无数据时 fallback 到持仓分析。
+     * 判断逻辑：前10大持仓中，美股股票数量 >= 5 只
      *
      * @return SQL 子查询语句
      */
@@ -369,8 +400,8 @@ public class FundMarketRegionService {
                 + "OR (market_region IS NULL AND fund_code IN ("
                 + "SELECT fh.fund_code FROM fund_holding fh "
                 + "WHERE fh.report_date = (SELECT MAX(report_date) FROM fund_holding WHERE fund_code = fh.fund_code) "
+                + "AND fh.stock_market = 'US' "
                 + "GROUP BY fh.fund_code "
-                + "HAVING SUM(CASE WHEN fh.stock_market = 'US' THEN fh.holding_ratio ELSE 0 END) * 100 "
-                + "/ NULLIF(SUM(fh.holding_ratio), 0) > 50))";
+                + "HAVING COUNT(*) >= 5))";
     }
 }

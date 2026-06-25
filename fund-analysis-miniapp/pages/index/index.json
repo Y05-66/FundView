@@ -1,5 +1,7 @@
 {
   "navigationBarTitleText": "基金列表",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark",
   "usingComponents": {
     "fund-card": "../../components/fund-card/fund-card",
     "loading": "../../components/loading/loading",

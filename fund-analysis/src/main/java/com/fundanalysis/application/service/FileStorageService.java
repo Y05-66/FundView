@@ -37,6 +37,11 @@ public class FileStorageService {
             throw new BusinessException("请选择要上传的文件");
         }
 
+        // 校验 subDir 防止路径穿越
+        if (subDir == null || subDir.contains("..") || subDir.contains("/") || subDir.contains("\\")) {
+            throw new BusinessException("非法的目录名");
+        }
+
         // 校验文件类型
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {

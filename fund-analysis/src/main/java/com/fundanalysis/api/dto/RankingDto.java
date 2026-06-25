@@ -57,6 +57,9 @@ public class RankingDto {
     @Schema(description = "数据日期")
     private String dataDate;
 
+    @Schema(description = "是否为估值数据")
+    private Boolean isEstimate;
+
     @Schema(description = "净值日期标签（美股/欧洲基金显示，如'06/16'）")
     private String navDateLabel;
 }

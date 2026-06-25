@@ -21,7 +21,27 @@ public class AnalysisEngine {
     private final ReturnCalculator returnCalculator;
     private final RiskCalculator riskCalculator;
 
+    /**
+     * 执行基金绩效分析，生成完整的绩效报告
+     *
+     * <p>基于计算上下文中的净值序列和基准数据，计算以下指标：</p>
+     * <ul>
+     *   <li>各周期收益率：1周/1月/3月/6月/1年/3年/5年/今年以来/成立以来</li>
+     *   <li>风险指标：年化波动率、最大回撤（含起止日期和恢复天数）</li>
+     *   <li>风险调整收益：夏普比率</li>
+     *   <li>相对基准指标：Beta、Alpha（需提供基准净值序列）</li>
+     *   <li>风险评级：基于波动率和最大回撤的综合评级</li>
+     * </ul>
+     *
+     * @param context 计算上下文，包含基金信息、净值序列、基准序列和无风险利率
+     * @return 绩效报告，若基金信息为空则返回空报告
+     */
     public PerformanceReport analyze(CalculationContext context) {
+        // 检查 fundInfo 是否为空，避免 NPE
+        if (context.getFundInfo() == null) {
+            return PerformanceReport.builder().build();
+        }
+
         List<FundNav> navSeries = context.getNavSeries();
         if (navSeries == null || navSeries.isEmpty()) {
             return PerformanceReport.builder()

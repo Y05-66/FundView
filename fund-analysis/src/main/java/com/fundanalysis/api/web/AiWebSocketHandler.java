@@ -49,6 +49,12 @@ public class AiWebSocketHandler extends TextWebSocketHandler {
      */
     private final ExecutorService chatExecutor = Executors.newFixedThreadPool(20);
 
+    @jakarta.annotation.PreDestroy
+    public void destroy() {
+        chatExecutor.shutdown();
+        log.info("AiWebSocketHandler chatExecutor 已关闭");
+    }
+
     /** 会话 -> userId 映射，用于识别 WebSocket 连接对应的用户 */
     private final Map<WebSocketSession, Long> sessionUserMap = new ConcurrentHashMap<>();
 
@@ -73,6 +79,16 @@ public class AiWebSocketHandler extends TextWebSocketHandler {
                     break;
                 }
             }
+        }
+
+        if (userId == 0L) {
+            log.warn("WebSocket 连接拒绝: 未提供有效 token, sessionId={}", session.getId());
+            try {
+                session.close(CloseStatus.NOT_ACCEPTABLE);
+            } catch (IOException e) {
+                log.warn("关闭未认证 WebSocket 连接失败", e);
+            }
+            return;
         }
 
         sessionUserMap.put(session, userId);

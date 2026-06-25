@@ -112,14 +112,15 @@ public class AiService {
      */
     public void chatStream(Long userId, String userMessage, String sessionId,
                            Consumer<String> onToken, Runnable onComplete, Consumer<Throwable> onError) {
+        try {
         // 1. 保存用户消息
         saveMessage(userId, sessionId, "user", userMessage);
 
         // 2. 构建消息列表
         List<ChatMessage> messages = buildMessages(userId, userMessage, sessionId);
 
-        // 3. 收集完整回复用于保存
-        StringBuilder fullReply = new StringBuilder();
+        // 3. 收集完整回复用于保存（使用 StringBuffer 保证线程安全）
+        StringBuffer fullReply = new StringBuffer();
 
         // 4. 调用 AI 流式接口
         aiPort.chatStream(messages,
@@ -134,6 +135,10 @@ public class AiService {
                 },
                 onError
         );
+        } catch (Exception e) {
+            log.error("chatStream 调用失败: userId={}", userId, e);
+            onError.accept(e);
+        }
     }
 
     /**

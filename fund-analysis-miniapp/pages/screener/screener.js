@@ -5,22 +5,16 @@ const themeBehavior = require('../../utils/theme-behavior')
 /**
  * 基金筛选器页面
  *
- * <p>提供多维度基金筛选功能，帮助用户发现符合特定条件的基金。</p>
+ * 提供多维度基金筛选功能，帮助用户发现符合特定条件的基金。
+ * 支持类型、规模、费率等多条件组合筛选，结果可快速添加到自选列表。
  *
- * <p>支持的筛选维度：</p>
- * <ul>
- *   <li>基金类型（股票型/混合型/债券型/货币型/QDII）</li>
- *   <li>基金规模范围（亿元）</li>
- *   <li>管理费率范围（%）</li>
- *   <li>排序方式（收益/规模/费率/热度）</li>
- * </ul>
- *
- * <p>功能特性：</p>
- * <ul>
- *   <li>多选基金类型筛选</li>
- *   <li>支持加载更多分页</li>
- *   <li>快速添加到自选列表</li>
- * </ul>
+ * 主要功能：
+ * - 基金类型多选筛选（股票型/混合型/债券型/货币型/QDII）
+ * - 基金规模范围筛选（亿元）
+ * - 管理费率范围筛选（%）
+ * - 多种排序方式（收益/规模/费率/热度）
+ * - 筛选结果分页加载更多
+ * - 快速添加基金到自选列表（含模拟买入金额输入）
  */
 Page({
   behaviors: [themeBehavior],
@@ -76,6 +70,11 @@ Page({
     searched: false
   },
 
+  /**
+   * 切换基金类型筛选条件（支持多选）
+   * 已选中的取消，未选中的添加
+   * @param {object} e - 点击事件，dataset.value 为基金类型编号
+   */
   toggleType(e) {
     const value = e.currentTarget.dataset.value
     const selectedTypes = [...this.data.selectedTypes]
@@ -90,26 +89,35 @@ Page({
     this.setData({ selectedTypes })
   },
 
+  /** 最小规模输入事件 */
   onMinAssetInput(e) {
     this.setData({ minAsset: e.detail.value })
   },
 
+  /** 最大规模输入事件 */
   onMaxAssetInput(e) {
     this.setData({ maxAsset: e.detail.value })
   },
 
+  /** 最小费率输入事件 */
   onMinFeeInput(e) {
     this.setData({ minFee: e.detail.value })
   },
 
+  /** 最大费率输入事件 */
   onMaxFeeInput(e) {
     this.setData({ maxFee: e.detail.value })
   },
 
+  /**
+   * 切换排序方式
+   * @param {object} e - Picker 变更事件，detail.value 为选项索引
+   */
   onSortChange(e) {
     this.setData({ sortIndex: parseInt(e.detail.value) })
   },
 
+  /** 重置所有筛选条件和结果列表 */
   resetFilters() {
     this.setData({
       selectedTypes: [],
@@ -126,17 +134,23 @@ Page({
     })
   },
 
+  /** 执行搜索，重置分页后请求第一页数据 */
   search() {
     this.setData({ page: 1, hasMore: true, searched: true })
     this.fetchFunds(false)
   },
 
+  /** 加载下一页数据（触底分页加载） */
   loadMore() {
     if (this.data.loadingMore || !this.data.hasMore) return
     this.setData({ page: this.data.page + 1 })
     this.fetchFunds(true)
   },
 
+  /**
+   * 请求筛选结果列表
+   * @param {boolean} append - true 追加到现有列表（加载更多），false 替换列表（新搜索）
+   */
   fetchFunds(append) {
     const { selectedTypes, minAsset, maxAsset, minFee, maxFee, sortOptions, sortIndex, page, size } = this.data
 
@@ -150,7 +164,7 @@ Page({
     }
 
     // 基金类型筛选
-    if (selectedTypes.length === 1) {
+    if (selectedTypes.length > 0) {
       params.fundType = selectedTypes[0]
     }
 
@@ -180,11 +194,20 @@ Page({
     })
   },
 
+  /**
+   * 跳转到基金详情页
+   * @param {object} e - 点击事件，dataset.code 为基金代码
+   */
   goDetail(e) {
     const code = e.currentTarget.dataset.code
     wx.navigateTo({ url: '/pages/fund-detail/fund-detail?code=' + code })
   },
 
+  /**
+   * 快速添加基金到自选列表
+   * 弹出对话框让用户输入模拟买入金额，校验通过后调用添加接口
+   * @param {object} e - 点击事件，dataset 中包含 code 和 name
+   */
   addToWatchlist(e) {
     const code = e.currentTarget.dataset.code
     const name = e.currentTarget.dataset.name

@@ -80,7 +80,8 @@ public class RiskCalculator {
         // 年化波动率 = 日波动率 * sqrt(年交易日数)
         // 数学原理：独立同分布随机变量的标准差按时间平方根缩放
         double annualizedVol = dailyVol * Math.sqrt(TRADING_DAYS_PER_YEAR);
-        return BigDecimal.valueOf(annualizedVol).setScale(SCALE, RoundingMode.HALF_UP);
+        // 返回百分比形式（如 15.23 表示 15.23%），与 calculateMaxDrawdown 等方法一致
+        return BigDecimal.valueOf(annualizedVol * 100).setScale(SCALE, RoundingMode.HALF_UP);
     }
 
     /**
@@ -106,15 +107,31 @@ public class RiskCalculator {
             return new MaxDrawdownResult(BigDecimal.ZERO, null, null, 0);
         }
 
-        // 初始化最大回撤为0，峰值为第一条记录的净值
+        // 初始化最大回撤为0，峰值为第一条有效记录的净值
         BigDecimal maxDrawdown = BigDecimal.ZERO;
-        BigDecimal peak = navSeries.get(0).unitNav();
-        String peakDate = navSeries.get(0).navDate().toString();
-        String drawdownStart = peakDate;
-        String drawdownEnd = peakDate;
+        BigDecimal peak = null;
+        String peakDate = null;
+        String drawdownStart = null;
+        String drawdownEnd = null;
+        BigDecimal drawdownPeakNav = null;  // 记录最大回撤发生时的峰值净值（用于恢复天数计算）
         int recoveryDays = 0;
 
         for (FundNav nav : navSeries) {
+            // 跳过 unitNav 为 null 或 <= 0 的记录
+            if (nav.unitNav() == null || nav.unitNav().compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+
+            // 初始化峰值
+            if (peak == null) {
+                peak = nav.unitNav();
+                peakDate = nav.navDate().toString();
+                drawdownStart = peakDate;
+                drawdownEnd = peakDate;
+                drawdownPeakNav = peak;
+                continue;
+            }
+
             // 如果当前净值超过历史峰值，更新峰值
             if (nav.unitNav().compareTo(peak) > 0) {
                 peak = nav.unitNav();
@@ -130,8 +147,22 @@ public class RiskCalculator {
             if (drawdown.compareTo(maxDrawdown) > 0) {
                 maxDrawdown = drawdown;
                 drawdownStart = peakDate;       // 回撤起点：峰值日期
+                drawdownPeakNav = peak;         // 记录此时的峰值净值
                 drawdownEnd = nav.navDate().toString(); // 回撤终点：最低点日期
             }
+        }
+
+        // 计算恢复天数：从回撤结束日期（最低点）向前扫描，找到净值恢复到回撤起点峰值的日期
+        if (drawdownStart != null && drawdownEnd != null && drawdownPeakNav != null) {
+            java.time.LocalDate endLocalDate = java.time.LocalDate.parse(drawdownEnd);
+            for (FundNav nav : navSeries) {
+                if (!nav.navDate().isAfter(endLocalDate)) continue;
+                if (nav.unitNav() != null && nav.unitNav().compareTo(drawdownPeakNav) >= 0) {
+                    recoveryDays = (int) java.time.temporal.ChronoUnit.DAYS.between(endLocalDate, nav.navDate());
+                    break;
+                }
+            }
+            // 如果至今未恢复，recoveryDays 保持为 0（表示尚未恢复）
         }
 
         return new MaxDrawdownResult(maxDrawdown, drawdownStart, drawdownEnd, recoveryDays);
@@ -161,11 +192,11 @@ public class RiskCalculator {
      * @return 夏普比率；波动率为零时返回 0
      */
     public BigDecimal calculateSharpeRatio(BigDecimal annualizedReturn, BigDecimal volatility, double riskFreeRate) {
-        if (volatility == null || volatility.compareTo(BigDecimal.ZERO) == 0) {
+        if (annualizedReturn == null || volatility == null || volatility.compareTo(BigDecimal.ZERO) == 0) {
             return BigDecimal.ZERO;
         }
 
-        // 超额收益率 = 年化收益率 - 无风险利率（需将小数转为百分比形式）
+        // 超额收益率 = 年化收益率(%) - 无风险利率(%)，两者均为百分比形式
         BigDecimal excessReturn = annualizedReturn.subtract(BigDecimal.valueOf(riskFreeRate * 100));
         // 夏普比率 = 超额收益率 / 波动率
         return excessReturn.divide(volatility, SCALE, RoundingMode.HALF_UP);
@@ -199,19 +230,43 @@ public class RiskCalculator {
             return new BetaAlphaResult(BigDecimal.ONE, BigDecimal.ZERO);
         }
 
-        // 计算各自的日收益率序列
-        List<Double> fundReturns = calculateDailyReturns(fundNavs);
-        List<Double> benchReturns = calculateDailyReturns(benchmarkNavs);
+        // 按日期对齐基金和基准的收益率序列，避免数据缺失导致序列错位
+        java.util.Map<java.time.LocalDate, Double> fundReturnMap = new java.util.LinkedHashMap<>();
+        java.util.Map<java.time.LocalDate, Double> benchReturnMap = new java.util.LinkedHashMap<>();
 
-        // 取两者较短的长度，确保一一对应
-        int minSize = Math.min(fundReturns.size(), benchReturns.size());
+        // 构建基金日期->收益率映射
+        for (int i = 1; i < fundNavs.size(); i++) {
+            if (fundNavs.get(i - 1).unitNav() == null || fundNavs.get(i).unitNav() == null) continue;
+            double prev = fundNavs.get(i - 1).unitNav().doubleValue();
+            double curr = fundNavs.get(i).unitNav().doubleValue();
+            if (prev > 0 && curr > 0) {
+                fundReturnMap.put(fundNavs.get(i).navDate(), (curr - prev) / prev);
+            }
+        }
+        // 构建基准日期->收益率映射
+        for (int i = 1; i < benchmarkNavs.size(); i++) {
+            if (benchmarkNavs.get(i - 1).unitNav() == null || benchmarkNavs.get(i).unitNav() == null) continue;
+            double prev = benchmarkNavs.get(i - 1).unitNav().doubleValue();
+            double curr = benchmarkNavs.get(i).unitNav().doubleValue();
+            if (prev > 0 && curr > 0) {
+                benchReturnMap.put(benchmarkNavs.get(i).navDate(), (curr - prev) / prev);
+            }
+        }
+
+        // 取交集日期，确保一一对应
+        java.util.List<java.time.LocalDate> commonDates = new java.util.ArrayList<>(fundReturnMap.keySet());
+        commonDates.retainAll(benchReturnMap.keySet());
+        int minSize = commonDates.size();
         if (minSize < 10) {
             return new BetaAlphaResult(BigDecimal.ONE, BigDecimal.ZERO);
         }
 
-        // 截取对齐
-        fundReturns = fundReturns.subList(0, minSize);
-        benchReturns = benchReturns.subList(0, minSize);
+        List<Double> fundReturns = new java.util.ArrayList<>();
+        List<Double> benchReturns = new java.util.ArrayList<>();
+        for (java.time.LocalDate date : commonDates) {
+            fundReturns.add(fundReturnMap.get(date));
+            benchReturns.add(benchReturnMap.get(date));
+        }
 
         // 计算各自的均值
         double fundMean = fundReturns.stream().mapToDouble(d -> d).average().orElse(0);
@@ -300,9 +355,13 @@ public class RiskCalculator {
     private List<Double> calculateDailyLogReturns(List<FundNav> navSeries) {
         List<Double> returns = new ArrayList<>();
         for (int i = 1; i < navSeries.size(); i++) {
+            // 跳过 unitNav 为 null 的记录
+            if (navSeries.get(i - 1).unitNav() == null || navSeries.get(i).unitNav() == null) {
+                continue;
+            }
             double prev = navSeries.get(i - 1).unitNav().doubleValue();
             double curr = navSeries.get(i).unitNav().doubleValue();
-            if (prev > 0) {
+            if (prev > 0 && curr > 0) {
                 returns.add(Math.log(curr / prev));
             }
         }
@@ -321,9 +380,13 @@ public class RiskCalculator {
     private List<Double> calculateDailyReturns(List<FundNav> navSeries) {
         List<Double> returns = new ArrayList<>();
         for (int i = 1; i < navSeries.size(); i++) {
+            // 跳过 unitNav 为 null 的记录
+            if (navSeries.get(i - 1).unitNav() == null || navSeries.get(i).unitNav() == null) {
+                continue;
+            }
             double prev = navSeries.get(i - 1).unitNav().doubleValue();
             double curr = navSeries.get(i).unitNav().doubleValue();
-            if (prev > 0) {
+            if (prev > 0 && curr > 0) {
                 returns.add((curr - prev) / prev);
             }
         }
@@ -336,7 +399,7 @@ public class RiskCalculator {
      * @param maxDrawdown  最大回撤值（百分比），如 23.45 表示 23.45%
      * @param startDate    回撤起始日期（历史最高点日期）
      * @param endDate      回撤结束日期（最低点日期）
-     * @param recoveryDays 从最低点恢复到前高点所需的天数（尚未实现计算）
+     * @param recoveryDays 从最低点恢复到前高点所需的天数（尚未恢复时为0）
      */
     public record MaxDrawdownResult(
             BigDecimal maxDrawdown,

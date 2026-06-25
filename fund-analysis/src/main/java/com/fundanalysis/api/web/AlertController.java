@@ -36,7 +36,11 @@ public class AlertController {
      * 从请求中提取当前登录用户ID
      */
     private Long getCurrentUserId(HttpServletRequest request) {
-        return Long.valueOf((String) request.getAttribute("userId"));
+        Object userId = request.getAttribute("userId");
+        if (userId == null) {
+            throw new com.fundanalysis.api.web.BusinessException("未登录");
+        }
+        return Long.valueOf(userId.toString());
     }
 
     /**

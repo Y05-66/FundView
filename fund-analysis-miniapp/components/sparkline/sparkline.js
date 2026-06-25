@@ -18,6 +18,11 @@
  */
 Component({
   properties: {
+    /** 组件标识，用于区分多个 sparkline 实例 */
+    sparkId: {
+      type: String,
+      value: ''
+    },
     /** 数值数组，至少需要2个数据点 */
     data: {
       type: Array,
@@ -56,7 +61,7 @@ Component({
      * 组件就绪后，如果有数据则立即绘制
      */
     ready() {
-      if (this.data && this.data.length > 1) {
+      if (this.data && this.data.data && this.data.data.length > 1) {
         this.draw()
       }
     }
@@ -80,7 +85,7 @@ Component({
       if (!data || data.length < 2) return
 
       const query = this.createSelectorQuery()
-      query.select('#sparkline_' + this.data.id)
+      query.select('#sparkline_' + this.data.sparkId)
         .fields({ node: true, size: true })
         .exec((res) => {
           if (!res || !res[0] || !res[0].node) return

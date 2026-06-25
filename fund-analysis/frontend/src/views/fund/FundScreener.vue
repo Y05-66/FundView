@@ -1,3 +1,16 @@
+<!--
+  FundScreener - 多条件基金筛选器
+
+  主要功能：
+  - 多维度筛选条件（基金类型、近1年收益、风险等级、基金规模、管理费率）
+  - 实时筛选结果展示（表格形式，含基金代码、名称、类型、规模、收益等）
+  - 排序控制（支持按收益、规模、费率等排序，升降序切换）
+  - 筛选条件标签管理（快速移除单个条件或一键重置）
+  - 分页浏览（支持调整每页条数）
+  - 快速加入自选基金
+
+  路由：/fund-screener
+-->
 <template>
   <div class="screener-page">
     <!-- 左侧筛选栏 -->
@@ -329,7 +342,7 @@ async function search() {
       sortBy: filters.sortBy,
       sortOrder: filters.sortOrder
     }
-    if (filters.fundTypes.length === 1) params.fundType = filters.fundTypes[0]
+    if (filters.fundTypes.length > 0) params.fundType = filters.fundTypes[0]
     if (filters.minAsset != null) params.minAsset = filters.minAsset
     if (filters.maxAsset != null) params.maxAsset = filters.maxAsset
     if (filters.minFee != null) params.minFee = filters.minFee / 100
@@ -389,7 +402,6 @@ onMounted(() => {
 .screener-page {
   display: flex;
   gap: 20px;
-  padding: 20px;
   max-width: 1400px;
   margin: 0 auto;
   min-height: calc(100vh - 80px);
@@ -820,7 +832,7 @@ onMounted(() => {
 /* 空状态 */
 .empty-state {
   text-align: center;
-  padding: 80px 20px;
+  padding: 60px 20px;
 
   .empty-icon {
     font-size: 48px;
@@ -828,7 +840,7 @@ onMounted(() => {
   }
 
   .empty-text {
-    font-size: 16px;
+    font-size: 14px;
     color: var(--text-primary);
     margin-bottom: 8px;
   }

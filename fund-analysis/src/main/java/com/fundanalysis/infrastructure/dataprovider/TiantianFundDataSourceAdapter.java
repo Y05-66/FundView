@@ -79,15 +79,23 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     /**
      * 创建 HttpClient 实例，配置宽松的 SSL 上下文。
      * <p>
-     * Windows 环境下，部分服务器（如东方财富）的 TLS 握手可能失败，
-     * 使用自定义的 TrustManager 跳过证书验证以提高连接稳定性。
+     * <b>安全说明（Security Note）：</b>此方法禁用了 SSL 证书验证（TrustAllCertificates）。
+     * 这是一个<b>有意为之</b>的设计决策，原因是：
+     * <ul>
+     *   <li>东方财富（East Money）部分 API 服务器在 Windows 环境下存在 TLS 握手兼容性问题</li>
+     *   <li>东方财富的某些 CDN 节点使用自签名或过期证书</li>
+     *   <li>如果不跳过验证，大量 HTTPS 请求会因证书校验失败而中断</li>
+     * </ul>
+     * 此 HttpClient 仅用于调用东方财富公开 API（基金净值、行情等非敏感数据），
+     * 不涉及用户密码、支付信息等敏感数据的传输。
      * </p>
      *
      * @return 配置好的 HttpClient 实例
      */
     private static HttpClient createHttpClient() {
         try {
-            // 创建宽松的 SSL 上下文，解决 Windows 下部分服务器 TLS 握手问题
+            // 宽松 SSL 上下文：解决东方财富 API 在 Windows 下的 TLS 握手兼容性问题。
+            // 注意：这会禁用证书验证，仅限用于东方财富等公开数据 API，不要用于敏感数据传输。
             SSLContext sslContext = SSLContext.getInstance("TLS");
             sslContext.init(null, new javax.net.ssl.TrustManager[]{
                 new javax.net.ssl.X509TrustManager() {
@@ -96,6 +104,9 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     public void checkServerTrusted(java.security.cert.X509Certificate[] certs, String authType) {}
                 }
             }, new java.security.SecureRandom());
+            log.warn("SSL 证书验证已禁用（TrustAllCertificates）。" +
+                    "此配置仅用于兼容东方财富 API 的 TLS 握手问题，仅传输公开数据。" +
+                    "生产环境如需与敏感数据服务通信，请使用默认 SSLContext。");
             return HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(30))
                     .sslContext(sslContext)
@@ -1944,9 +1955,12 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                             .header("Referer", "https://quote.eastmoney.com/")
                             .build();
 
+                    // 使用 try-with-resources 确保 OkHttp Response 关闭，防止连接泄漏
                     okhttp3.Response response = okClient.newCall(request).execute();
-                    String body = response.body() != null ? response.body().string() : null;
-                    response.close();
+                    String body;
+                    try (okhttp3.Response autoClose = response) {
+                        body = autoClose.body() != null ? autoClose.body().string() : null;
+                    }
                     if (body == null || body.isBlank()) continue;
 
                     JsonNode root = objectMapper.readTree(body);

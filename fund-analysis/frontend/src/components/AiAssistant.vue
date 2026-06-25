@@ -528,6 +528,12 @@ function sendMessage(text) {
   streamingMsg.value = aiMsg
   scrollToBottom()
 
+  // 关闭之前的 EventSource 连接，避免泄漏
+  if (eventSource) {
+    eventSource.close()
+    eventSource = null
+  }
+
   eventSource = chatStream(
     text, currentSessionId.value,
     (token) => {
@@ -645,7 +651,7 @@ function scrollToBottom() {
   width: 56px;
   height: 56px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #4f8eff, #a855f7);
+  background: linear-gradient(135deg, var(--primary-color), #a855f7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -662,7 +668,7 @@ function scrollToBottom() {
     content: '◀';
     position: absolute;
     left: -16px;
-    color: #4f8eff;
+    color: var(--primary-color);
     font-size: 10px;
     opacity: 0.8;
     animation: arrowBounce 1.5s infinite;
@@ -724,7 +730,7 @@ function scrollToBottom() {
     width: 100%;
     height: 100%;
     border-radius: 50%;
-    border: 3px solid #4f8eff;
+    border: 3px solid var(--primary-color);
     animation: pulseRing 1.5s infinite;
     pointer-events: none;
   }
@@ -735,8 +741,8 @@ function scrollToBottom() {
   position: fixed;
   min-width: 480px;
   min-height: 400px;
-  background: #0d0d0d;
-  border: 1px solid #222;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
@@ -753,7 +759,7 @@ function scrollToBottom() {
   align-items: center;
   padding: 10px 16px;
   background: rgba(20, 20, 20, 0.95);
-  border-bottom: 1px solid #222;
+  border-bottom: 1px solid var(--border-color);
   cursor: move;
   flex-shrink: 0;
 
@@ -771,7 +777,7 @@ function scrollToBottom() {
     .header-title {
       font-size: 15px;
       font-weight: 600;
-      color: #e8e8f0;
+      color: var(--text-primary);
       max-width: 180px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -787,7 +793,7 @@ function scrollToBottom() {
       border: 1px solid rgba(79, 142, 255, 0.25);
       border-radius: 10px;
       font-size: 11px;
-      color: #4f8eff;
+      color: var(--primary-color);
       cursor: pointer;
       transition: all 0.2s;
       white-space: nowrap;
@@ -817,7 +823,7 @@ function scrollToBottom() {
   }
 
   .header-btn {
-    color: #8b8b9e;
+    color: var(--text-secondary);
     cursor: pointer;
     font-size: 16px;
     padding: 4px;
@@ -825,7 +831,7 @@ function scrollToBottom() {
     transition: all 0.2s;
 
     &:hover {
-      color: #e8e8f0;
+      color: var(--text-primary);
       background: rgba(255, 255, 255, 0.06);
     }
   }
@@ -844,7 +850,7 @@ function scrollToBottom() {
   width: 200px;
   min-width: 200px;
   background: rgba(12, 12, 12, 0.98);
-  border-right: 1px solid #222;
+  border-right: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
 
@@ -853,17 +859,17 @@ function scrollToBottom() {
     align-items: center;
     justify-content: space-between;
     padding: 10px 14px;
-    border-bottom: 1px solid #1a1a1a;
+    border-bottom: 1px solid var(--card-bg);
     flex-shrink: 0;
 
     .sidebar-title {
       font-size: 13px;
       font-weight: 600;
-      color: #8b8b9e;
+      color: var(--text-secondary);
     }
 
     .sidebar-btn {
-      color: #8b8b9e;
+      color: var(--text-secondary);
       cursor: pointer;
       font-size: 18px;
       padding: 4px;
@@ -871,7 +877,7 @@ function scrollToBottom() {
       transition: all 0.2s;
 
       &:hover {
-        color: #4f8eff;
+        color: var(--primary-color);
         background: rgba(79, 142, 255, 0.1);
       }
     }
@@ -898,7 +904,7 @@ function scrollToBottom() {
 
       &.active {
         background: rgba(79, 142, 255, 0.1);
-        border-left-color: #4f8eff;
+        border-left-color: var(--primary-color);
       }
 
       .session-info {
@@ -910,7 +916,7 @@ function scrollToBottom() {
 
         .session-name {
           font-size: 13px;
-          color: #e8e8f0;
+          color: var(--text-primary);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
@@ -918,12 +924,12 @@ function scrollToBottom() {
 
         .session-time {
           font-size: 11px;
-          color: #555;
+          color: var(--text-tertiary);
         }
       }
 
       .session-delete {
-        color: #555;
+        color: var(--text-tertiary);
         font-size: 14px;
         padding: 2px;
         border-radius: 4px;
@@ -947,7 +953,7 @@ function scrollToBottom() {
 
 .model-panel {
   background: rgba(15, 15, 15, 0.98);
-  border-bottom: 1px solid #222;
+  border-bottom: 1px solid var(--border-color);
   max-height: 220px;
   overflow-y: auto;
 
@@ -957,8 +963,8 @@ function scrollToBottom() {
     align-items: center;
     padding: 8px 16px;
     font-size: 13px;
-    color: #8b8b9e;
-    border-bottom: 1px solid #1a1a1a;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--card-bg);
   }
 
   .model-list { padding: 4px 0; }
@@ -975,7 +981,7 @@ function scrollToBottom() {
 
     &.active {
       background: rgba(79, 142, 255, 0.1);
-      border-left: 3px solid #4f8eff;
+      border-left: 3px solid var(--primary-color);
     }
 
     &.unavailable { opacity: 0.5; }
@@ -985,32 +991,32 @@ function scrollToBottom() {
       flex-direction: column;
       gap: 2px;
 
-      .model-name { font-size: 14px; color: #e8e8f0; }
-      .model-status-text { font-size: 11px; color: #555; }
+      .model-name { font-size: 14px; color: var(--text-primary); }
+      .model-status-text { font-size: 11px; color: var(--text-tertiary); }
     }
 
     .model-status-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: #555;
+      background: var(--text-tertiary);
 
       &.available { background: #52c41a; }
-      &.active { background: #4f8eff; box-shadow: 0 0 6px rgba(79, 142, 255, 0.5); }
+      &.active { background: var(--primary-color); box-shadow: 0 0 6px rgba(79, 142, 255, 0.5); }
     }
   }
 
   .model-panel-footer {
     padding: 6px 16px;
-    border-top: 1px solid #1a1a1a;
+    border-top: 1px solid var(--card-bg);
     text-align: center;
 
     .model-reset {
       font-size: 12px;
-      color: #555;
+      color: var(--text-tertiary);
       cursor: pointer;
       transition: color 0.2s;
-      &:hover { color: #4f8eff; }
+      &:hover { color: var(--primary-color); }
     }
   }
 }
@@ -1024,7 +1030,7 @@ function scrollToBottom() {
 .welcome-msg {
   text-align: center;
   padding: 40px 20px;
-  color: #8b8b9e;
+  color: var(--text-secondary);
   font-size: 14px;
 
   .welcome-rocket {
@@ -1048,7 +1054,7 @@ function scrollToBottom() {
       border: 1px solid rgba(79, 142, 255, 0.2);
       border-radius: 16px;
       font-size: 13px;
-      color: #4f8eff;
+      color: var(--primary-color);
       cursor: pointer;
       &:hover { background: rgba(79, 142, 255, 0.2); }
     }
@@ -1062,7 +1068,7 @@ function scrollToBottom() {
   &.msg-user {
     margin-left: auto;
     .msg-bubble {
-      background: #4f8eff;
+      background: var(--primary-color);
       color: #fff;
       border-radius: 14px 4px 14px 14px;
     }
@@ -1072,8 +1078,8 @@ function scrollToBottom() {
     margin-right: auto;
     .msg-bubble {
       background: rgba(255, 255, 255, 0.06);
-      border: 1px solid #222;
-      color: #e8e8f0;
+      border: 1px solid var(--border-color);
+      color: var(--text-primary);
       border-radius: 4px 14px 14px 14px;
     }
   }
@@ -1093,7 +1099,7 @@ function scrollToBottom() {
     .dot {
       width: 8px;
       height: 8px;
-      background: #4f8eff;
+      background: var(--primary-color);
       border-radius: 50%;
       animation: bounce 1.4s infinite ease-in-out both;
       &:nth-child(1) { animation-delay: -0.32s; }
@@ -1102,7 +1108,7 @@ function scrollToBottom() {
   }
 
   .cursor {
-    color: #4f8eff;
+    color: var(--primary-color);
     font-weight: bold;
     animation: blink 0.8s infinite;
   }
@@ -1121,7 +1127,7 @@ function scrollToBottom() {
       border-radius: 4px;
       font-size: 13px;
     }
-    :deep(strong) { color: #4f8eff; }
+    :deep(strong) { color: var(--primary-color); }
     :deep(h4) { margin: 8px 0 4px; font-size: 14px; }
     :deep(li) { margin: 3px 0; padding-left: 6px; }
   }
@@ -1131,7 +1137,7 @@ function scrollToBottom() {
   display: flex;
   gap: 8px;
   padding: 10px 12px;
-  border-top: 1px solid #222;
+  border-top: 1px solid var(--border-color);
   background: rgba(20, 20, 20, 0.9);
   flex-shrink: 0;
 
@@ -1139,20 +1145,20 @@ function scrollToBottom() {
     flex: 1;
     height: 38px;
     background: rgba(255, 255, 255, 0.06);
-    border: 1px solid #333;
+    border: 1px solid var(--border-color);
     border-radius: 20px;
     padding: 0 16px;
-    color: #e8e8f0;
+    color: var(--text-primary);
     font-size: 14px;
     outline: none;
-    &:focus { border-color: #4f8eff; }
-    &::placeholder { color: #555; }
+    &:focus { border-color: var(--primary-color); }
+    &::placeholder { color: var(--text-tertiary); }
   }
 
   button {
     width: 38px;
     height: 38px;
-    background: #4f8eff;
+    background: var(--primary-color);
     border: none;
     border-radius: 50%;
     color: #fff;
@@ -1161,7 +1167,7 @@ function scrollToBottom() {
     align-items: center;
     justify-content: center;
     &:hover { background: #3a7bef; }
-    &:disabled { background: #333; color: #666; }
+    &:disabled { background: var(--border-color); color: #666; }
   }
 }
 
@@ -1191,8 +1197,8 @@ function scrollToBottom() {
   bottom: 3px;
   width: 8px;
   height: 8px;
-  border-right: 2px solid #555;
-  border-bottom: 2px solid #555;
+  border-right: 2px solid var(--text-tertiary);
+  border-bottom: 2px solid var(--text-tertiary);
 }
 
 // ========== 动画 ==========
@@ -1236,7 +1242,34 @@ function scrollToBottom() {
 }
 .chat-messages::-webkit-scrollbar-thumb,
 .chat-sidebar .session-list::-webkit-scrollbar-thumb {
-  background: #333;
+  background: var(--border-color);
   border-radius: 2px;
+}
+
+// ========== 移动端适配 ==========
+@media (max-width: 768px) {
+  .ai-chat-window {
+    min-width: 100vw !important;
+    min-height: 100vh !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    border-radius: 0;
+    border: none;
+  }
+
+  .ai-float-btn {
+    width: 48px !important;
+    height: 48px !important;
+    font-size: 22px !important;
+  }
+
+  .chat-sidebar {
+    width: 80vw !important;
+    max-width: 300px;
+  }
 }
 </style>

@@ -16,6 +16,16 @@ import java.util.Map;
 @Mapper
 public interface FundNavMapper extends BaseMapper<FundNavEntity> {
 
+    /**
+     * 按日涨幅排行
+     *
+     * @param navDate    净值日期（格式 yyyy-MM-dd）
+     * @param fundType   基金类型（null 表示全部）
+     * @param sortOrder  排序方向："asc" 升序，其他值降序
+     * @param offset     分页偏移量
+     * @param limit      每页条数
+     * @return 排行数据列表，包含 fundCode、fundName、fundType、periodReturn
+     */
     @Select("""
             <script>
             SELECT latest.fund_code AS fundCode, fi.fund_name AS fundName, fi.fund_type AS fundType,
@@ -45,22 +55,35 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
                                                   @Param("offset") int offset,
                                                   @Param("limit") int limit);
 
+    /**
+     * 按周期收益排行（如1周、1月、1年等）
+     * <p>计算方式：(最新净值 - N天前净值) / N天前净值 * 100</p>
+     *
+     * @param days       周期天数（如 7、30、365）
+     * @param fundType   基金类型（null 表示全部）
+     * @param offset     分页偏移量
+     * @param limit      每页条数
+     * @return 排行数据列表，包含 fundCode、fundName、fundType、periodReturn
+     */
     @Select("""
             <script>
             SELECT latest.fund_code AS fundCode, fi.fund_name AS fundName, fi.fund_type AS fundType,
                    (latest.unit_nav - prev.unit_nav) / prev.unit_nav * 100 AS periodReturn
             FROM fund_nav latest
             INNER JOIN (
-                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav GROUP BY fund_code
+                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav
+                WHERE unit_nav IS NOT NULL AND unit_nav > 0
+                GROUP BY fund_code
             ) lm ON latest.fund_code = lm.fund_code AND latest.nav_date = lm.max_date
             INNER JOIN fund_nav prev ON latest.fund_code = prev.fund_code
             INNER JOIN (
                 SELECT fund_code, MAX(nav_date) AS target_date FROM fund_nav
                 WHERE nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+                AND unit_nav IS NOT NULL AND unit_nav > 0
                 GROUP BY fund_code
             ) pt ON prev.fund_code = pt.fund_code AND prev.nav_date = pt.target_date
             INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
-            WHERE prev.unit_nav > 0
+            WHERE latest.unit_nav > 0 AND prev.unit_nav > 0
             <if test="fundType != null">
               AND fi.fund_type = #{fundType}
             </if>
@@ -73,6 +96,13 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
                                                   @Param("offset") int offset,
                                                   @Param("limit") int limit);
 
+    /**
+     * 统计指定日期有日涨幅数据的基金数量
+     *
+     * @param navDate   净值日期
+     * @param fundType  基金类型（null 表示全部）
+     * @return 基金数量
+     */
     @Select("""
             <script>
             SELECT COUNT(*) FROM fund_nav latest
@@ -87,20 +117,30 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
             """)
     long countByDailyReturn(@Param("navDate") String navDate, @Param("fundType") Integer fundType);
 
+    /**
+     * 统计有周期收益数据的基金数量
+     *
+     * @param days      周期天数
+     * @param fundType  基金类型（null 表示全部）
+     * @return 基金数量
+     */
     @Select("""
             <script>
             SELECT COUNT(*) FROM fund_nav latest
             INNER JOIN (
-                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav GROUP BY fund_code
+                SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav
+                WHERE unit_nav IS NOT NULL AND unit_nav > 0
+                GROUP BY fund_code
             ) lm ON latest.fund_code = lm.fund_code AND latest.nav_date = lm.max_date
             INNER JOIN fund_nav prev ON latest.fund_code = prev.fund_code
             INNER JOIN (
                 SELECT fund_code, MAX(nav_date) AS target_date FROM fund_nav
                 WHERE nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+                AND unit_nav IS NOT NULL AND unit_nav > 0
                 GROUP BY fund_code
             ) pt ON prev.fund_code = pt.fund_code AND prev.nav_date = pt.target_date
             INNER JOIN fund_info fi ON latest.fund_code = fi.fund_code
-            WHERE prev.unit_nav > 0
+            WHERE latest.unit_nav > 0 AND prev.unit_nav > 0
             <if test="fundType != null">
               AND fi.fund_type = #{fundType}
             </if>
@@ -108,22 +148,36 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
             """)
     long countByPeriodReturn(@Param("days") int days, @Param("fundType") Integer fundType);
 
+    /**
+     * 批量获取基金的1周/1月/1年周期收益
+     * <p>通过一次查询获取多只基金的三个周期收益，避免逐只查询的性能问题。</p>
+     *
+     * @param codes 基金代码列表
+     * @return 收益数据列表，包含 fundCode、return1w、return1m、return1y
+     */
     @Select("""
             <script>
             SELECT latest.fund_code AS fundCode,
-                   CASE WHEN w1.unit_nav IS NOT NULL AND w1.unit_nav > 0
-                        THEN (latest.unit_nav - w1.unit_nav) / w1.unit_nav * 100
+                   CASE WHEN COALESCE(latest.unit_nav, latest.cum_nav) > 0
+                        AND COALESCE(w1.unit_nav, w1.cum_nav) > 0
+                        THEN (COALESCE(latest.unit_nav, latest.cum_nav) - COALESCE(w1.unit_nav, w1.cum_nav))
+                             / COALESCE(w1.unit_nav, w1.cum_nav) * 100
                         ELSE NULL END AS return1w,
-                   CASE WHEN m1.unit_nav IS NOT NULL AND m1.unit_nav > 0
-                        THEN (latest.unit_nav - m1.unit_nav) / m1.unit_nav * 100
+                   CASE WHEN COALESCE(latest.unit_nav, latest.cum_nav) > 0
+                        AND COALESCE(m1.unit_nav, m1.cum_nav) > 0
+                        THEN (COALESCE(latest.unit_nav, latest.cum_nav) - COALESCE(m1.unit_nav, m1.cum_nav))
+                             / COALESCE(m1.unit_nav, m1.cum_nav) * 100
                         ELSE NULL END AS return1m,
-                   CASE WHEN y1.unit_nav IS NOT NULL AND y1.unit_nav > 0
-                        THEN (latest.unit_nav - y1.unit_nav) / y1.unit_nav * 100
+                   CASE WHEN COALESCE(latest.unit_nav, latest.cum_nav) > 0
+                        AND COALESCE(y1.unit_nav, y1.cum_nav) > 0
+                        THEN (COALESCE(latest.unit_nav, latest.cum_nav) - COALESCE(y1.unit_nav, y1.cum_nav))
+                             / COALESCE(y1.unit_nav, y1.cum_nav) * 100
                         ELSE NULL END AS return1y
             FROM fund_nav latest
             INNER JOIN (
                 SELECT fund_code, MAX(nav_date) AS max_date FROM fund_nav
-                WHERE unit_nav IS NOT NULL AND fund_code IN
+                WHERE (unit_nav IS NOT NULL OR cum_nav IS NOT NULL)
+                AND fund_code IN
                 <foreach item="code" collection="codes" open="(" separator="," close=")">
                     #{code}
                 </foreach>
@@ -132,19 +186,22 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
             LEFT JOIN fund_nav w1 ON latest.fund_code = w1.fund_code
                 AND w1.nav_date = (
                     SELECT MAX(nav_date) FROM fund_nav
-                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    WHERE fund_code = latest.fund_code
+                    AND (unit_nav IS NOT NULL OR cum_nav IS NOT NULL)
                     AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
                 )
             LEFT JOIN fund_nav m1 ON latest.fund_code = m1.fund_code
                 AND m1.nav_date = (
                     SELECT MAX(nav_date) FROM fund_nav
-                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    WHERE fund_code = latest.fund_code
+                    AND (unit_nav IS NOT NULL OR cum_nav IS NOT NULL)
                     AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
                 )
             LEFT JOIN fund_nav y1 ON latest.fund_code = y1.fund_code
                 AND y1.nav_date = (
                     SELECT MAX(nav_date) FROM fund_nav
-                    WHERE fund_code = latest.fund_code AND unit_nav IS NOT NULL
+                    WHERE fund_code = latest.fund_code
+                    AND (unit_nav IS NOT NULL OR cum_nav IS NOT NULL)
                     AND nav_date &lt;= DATE_SUB(CURDATE(), INTERVAL 365 DAY)
                 )
             </script>

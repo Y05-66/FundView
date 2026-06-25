@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "基金详情",
+  "enablePullDownRefresh": true,
   "usingComponents": {
     "estimate-banner": "../../components/estimate-banner/estimate-banner",
     "score-ring": "../../components/score-ring/score-ring",

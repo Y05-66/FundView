@@ -4,7 +4,7 @@
       <text class="fund-name">{{fund.fundName}}</text>
       <text class="auto-invest-badge" wx:if="{{fund.autoInvestEnabled === 1}}">定</text>
       <text class="fund-type tag tag-blue" wx:if="{{fund.fundTypeName}}">{{fund.fundTypeName}}</text>
-      <sparkline wx:if="{{sparklineData.length > 1}}" data="{{sparklineData}}" id="{{fund.fundCode}}" width="{{60}}" height="{{24}}" />
+      <sparkline wx:if="{{sparklineData.length > 1}}" data="{{sparklineData}}" sparkId="{{fund.fundCode}}" width="{{60}}" height="{{24}}" />
     </view>
     <text class="fund-code">{{fund.fundCode}}</text>
   </view>

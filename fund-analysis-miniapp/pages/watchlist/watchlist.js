@@ -35,20 +35,10 @@ Page({
     suggestions: [],        // 搜索建议列表（输入时实时更新，或显示热门基金）
     searchHistory: [],      // 搜索历史列表
 
-    // ========== 资产汇总 ==========
-    totalCurrentValue: '0.00',  // 账户总资产
-    totalDailyReturn: '-',      // 当日收益金额
-    totalDailyReturnRate: '',   // 当日收益率
-    totalReturnClass: '',       // 收益颜色样式（text-rise/text-fall）
-    dailyReturnDate: '',        // 收益日期（非交易日显示上一交易日）
-
     // ========== 排序 ==========
-    // 排序状态：''=默认顺序, 'desc'=涨幅降序, 'asc'=涨幅升序
-    sortOrder: '',
-    // 排序图标：↕=默认, ↓=降序, ↑=升序
-    sortIcon: '↕',
-    // 排序后的基金列表（用于渲染，避免直接修改 fundList）
-    sortedFundList: []
+    sortOrder: '',              // 排序方式：''默认 / 'desc'降序 / 'asc'升序
+    sortIcon: '↕',              // 排序图标
+    sortedFundList: []          // 排序后的基金列表
   },
 
   onShow() {
@@ -61,6 +51,7 @@ Page({
     this.fetchWatchlist()
     this.loadSearchHistory()
     this.preloadHotFunds()
+    if (this.refreshTimer) clearInterval(this.refreshTimer)
     this.refreshTimer = createRefreshTimer(() => {
       this.refreshEstimates()
     }, 5000)
@@ -78,18 +69,21 @@ Page({
       clearInterval(this.refreshTimer)
       this.refreshTimer = null
     }
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+      this.searchTimer = null
+    }
   },
 
   /**
-   * 下拉刷新
+   * 下拉刷新：等待 API 完成后停止刷新动画
    */
   onPullDownRefresh() {
     this.setData({ refreshing: true })
-    this.fetchWatchlist()
-    setTimeout(() => {
+    this.fetchWatchlist().finally(() => {
       this.setData({ refreshing: false })
       wx.stopPullDownRefresh()
-    }, 1500)
+    })
   },
 
   /**
@@ -97,16 +91,15 @@ Page({
    */
   manualRefresh() {
     this.setData({ refreshing: true })
-    this.refreshEstimates()
-    setTimeout(() => {
+    this.refreshEstimates().finally(() => {
       this.setData({ refreshing: false })
       wx.showToast({ title: '已刷新', icon: 'success' })
-    }, 1000)
+    })
   },
 
   fetchWatchlist() {
     this.setData({ loading: true })
-    getWatchlist().then(res => {
+    return getWatchlist().then(res => {
       const list = (res || []).map(item => ({
         ...item,
         fundTypeName: getFundTypeName(item.fundType)
@@ -156,7 +149,7 @@ Page({
   },
 
   refreshEstimates() {
-    getWatchlistEstimates().then(estimates => {
+    return getWatchlistEstimates().then(estimates => {
       if (!estimates) return
       const list = this.data.fundList.map(item => {
         const est = estimates[item.fundCode]
@@ -165,21 +158,23 @@ Page({
             ...item,
             dailyReturn: est.dailyReturn || item.dailyReturn,
             isEstimate: est.isEstimate === 'true',
-            currentValue: est.currentValue,
-            profitLoss: est.profitLoss,
-            profitRate: est.profitRate,
             dataDate: est.dataDate,
-            unitNav: est.currentNav
+            unitNav: est.currentNav,
+            return1w: est.return1w,
+            return1m: est.return1m,
+            return1y: est.return1y
           }
         }
         return item
       })
       this.setData({ fundList: list })
       this.updateSortedFundList()
-      this.calculateTotalAssets(estimates)
     }).catch(() => {
-      // Fallback: fetch individually
-      this.data.fundList.forEach(fund => {
+      // Fallback: fetch individually (limited to first 5, with 60s cooldown)
+      if (this._fallbackCooldown) return
+      this._fallbackCooldown = true
+      setTimeout(() => { this._fallbackCooldown = false }, 60000)
+      this.data.fundList.slice(0, 5).forEach(fund => {
         getFundEstimate(fund.fundCode).then(est => {
           if (est && est.dailyReturn) {
             const key = 'fundList[' + this.data.fundList.findIndex(f => f.fundCode === fund.fundCode) + ']'
@@ -189,60 +184,6 @@ Page({
           }
         }).catch(() => {})
       })
-    })
-  },
-
-  /**
-   * 计算账户资产汇总
-   */
-  calculateTotalAssets(estimates) {
-    let totalValue = 0
-    let totalReturn = 0
-    let hasData = false
-    let dataDate = ''
-
-    for (const code of Object.keys(estimates)) {
-      const est = estimates[code]
-      if (est && est.currentValue) {
-        totalValue += Number(est.currentValue)
-        if (est.dailyReturn) {
-          totalReturn += Number(est.currentValue) * Number(est.dailyReturn) / 100
-          hasData = true
-        }
-        if (est.dataDate && !dataDate) {
-          dataDate = est.dataDate
-        }
-      }
-    }
-
-    const totalCurrentValue = totalValue.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    let totalDailyReturn = '-'
-    let totalDailyReturnRate = ''
-    let totalReturnClass = ''
-
-    if (hasData && totalValue > 0) {
-      totalDailyReturn = (totalReturn >= 0 ? '+' : '') + totalReturn.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-      const rate = (totalReturn / totalValue * 100).toFixed(2)
-      totalDailyReturnRate = '(' + (rate >= 0 ? '+' : '') + rate + '%)'
-      totalReturnClass = totalReturn >= 0 ? 'text-rise' : 'text-fall'
-    }
-
-    // 格式化日期
-    let dailyReturnDate = ''
-    if (dataDate) {
-      const today = new Date().toISOString().split('T')[0]
-      if (dataDate !== today) {
-        const d = new Date(dataDate)
-        dailyReturnDate = `${d.getMonth() + 1}月${d.getDate()}日收益`
-      }
-    }
-
-    this.setData({
-      totalCurrentValue,
-      totalDailyReturn,
-      totalDailyReturnRate,
-      totalReturnClass,
-      dailyReturnDate
     })
   },
 
@@ -256,6 +197,8 @@ Page({
           removeFromWatchlist(code).then(() => {
             wx.showToast({ title: '已移除', icon: 'success' })
             this.fetchWatchlist()
+          }).catch(() => {
+            wx.showToast({ title: '移除失败', icon: 'none' })
           })
         }
       }

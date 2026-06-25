@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "大盘指数",
+  "enablePullDownRefresh": true,
   "usingComponents": {
     "index-card": "../../components/index-card/index-card",
     "loading": "../../components/loading/loading"

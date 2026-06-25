@@ -58,6 +58,7 @@ import { getAlertLogs } from '@/api/fund'
 
 const notifications = ref([])
 let unsubscribeWs = null
+let isMounted = true
 
 const unreadCount = computed(() => {
   return notifications.value.filter(n => !n.read).length
@@ -118,6 +119,7 @@ function addNotification(notification) {
 function setupWebSocketListener() {
   // 动态导入避免循环依赖
   import('@/utils/websocket').then(({ default: ws }) => {
+    if (!isMounted) return
     unsubscribeWs = ws.on('*', (data) => {
       const { updateType } = data
       let message = ''
@@ -175,6 +177,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  isMounted = false
   if (unsubscribeWs) {
     unsubscribeWs()
   }

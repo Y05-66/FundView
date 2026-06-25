@@ -1,6 +1,20 @@
+/**
+ * 我的（个人中心）页面
+ *
+ * 用户个人中心页面，展示登录状态、自选组合分析、收益日历，
+ * 并提供主题切换、服务器配置、基金筛选器等功能入口。
+ *
+ * 主要功能：
+ * - 用户登录/退出和头像展示
+ * - 自选基金组合分析（资产配置饼图、加权收益率、总资产/总盈亏）
+ * - 收益日历（月度每日收益可视化、月份切换）
+ * - 主题一键切换（9 种主题循环切换）
+ * - 服务器地址自动发现和手动配置
+ * - 功能入口导航（筛选器、市场温度计、行业轮动、模拟交易、预警管理、设置）
+ */
 const app = getApp()
 const { autoDiscover } = require('../../utils/discovery')
-const { getTheme, setTheme, THEMES } = require('../../utils/theme')
+const { getTheme, setTheme, THEMES, getNextTheme } = require('../../utils/theme')
 const { getProfile, getWatchlistProfitCalendar, getWatchlist, getWatchlistEstimates } = require('../../utils/api')
 const { formatReturn, getReturnClass } = require('../../utils/format')
 
@@ -10,7 +24,7 @@ Page({
     userInfo: {},
     serverIp: '',
     discovering: false,
-    theme: 'dark',
+    theme: 'deep-blue',
     themeLabel: '深色模式',
     themeIcon: '🌙',
     // 收益日历
@@ -84,13 +98,10 @@ Page({
       themeLabel: t.label,
       themeIcon: t.icon
     })
-    // 设置页面根元素主题类
-    this.setData({ theme })
   },
 
   onToggleTheme() {
-    const current = getTheme()
-    const next = current === 'dark' ? 'light' : 'dark'
+    const next = getNextTheme()
     setTheme(next)
     const t = THEMES[next]
     this.setData({
@@ -129,6 +140,14 @@ Page({
     wx.navigateTo({ url: '/pages/thermometer/thermometer' })
   },
 
+  goSectorRotation() {
+    wx.navigateTo({ url: '/pages/sector-rotation/sector-rotation' })
+  },
+
+  goSimulation() {
+    wx.navigateTo({ url: '/pages/simulation/simulation' })
+  },
+
   goAlerts() {
     wx.navigateTo({ url: '/pages/alerts/alerts' })
   },
@@ -144,7 +163,8 @@ Page({
 
     if (server) {
       app.globalData.baseUrl = server.baseUrl
-      wx.setStorageSync('serverConfig', { ip: server.ip, port: server.port })
+      const isDomain = server.ip.includes('ngrok') || server.ip.includes('.com') || server.ip.includes('.cn') || server.ip.includes('.app')
+      wx.setStorageSync('serverConfig', { ip: server.ip, port: server.port, isDomain })
       this.setData({ serverIp: server.ip })
       wx.showToast({ title: '发现服务器: ' + server.ip, icon: 'success' })
     } else {
@@ -355,6 +375,7 @@ Page({
   renderAllocationChart(allocationData) {
     if (!allocationData || allocationData.length === 0) return
     try {
+      if (this.allocationChart) { this.allocationChart.dispose(); this.allocationChart = null }
       const echarts = require('../../ec-canvas/echarts')
       const data = allocationData.map(item => ({
         name: item.typeName,
@@ -370,7 +391,7 @@ Page({
               tooltip: {
                 trigger: 'item',
                 formatter: '{b}: {d}%',
-                ...require('../../utils/theme').chartTooltipStyle
+                ...require('../../utils/theme').chartTooltipStyle()
               },
               series: [{
                 type: 'pie',
@@ -383,6 +404,7 @@ Page({
                 }
               }]
             })
+            this.allocationChart = chart
             canvas.setChart(chart)
           }
         }
@@ -390,5 +412,10 @@ Page({
     } catch (e) {
       console.warn('ECharts not loaded:', e.message)
     }
+  },
+
+  // 页面卸载时清理 ECharts 实例
+  onUnload() {
+    if (this.allocationChart) { this.allocationChart.dispose(); this.allocationChart = null }
   }
 })

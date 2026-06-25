@@ -133,6 +133,16 @@
   white-space: nowrap;
 }
 
+/* 搜索无结果提示 */
+.no-results {
+  padding: 24rpx 20rpx;
+  text-align: center;
+}
+.no-results-text {
+  font-size: 24rpx;
+  color: var(--text-secondary);
+}
+
 /* 搜索历史 */
 .search-history {
   border-bottom: 1rpx solid var(--border-color);

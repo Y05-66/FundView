@@ -71,13 +71,19 @@ const routes = [
         path: 'health-score/:code',
         name: 'HealthScore',
         component: () => import('@/views/analysis/HealthScore.vue'),
-        meta: { title: '健康度评分' }
+        meta: { title: '健康度评分', parent: 'FundDetail' }
       },
       {
         path: 'funds/:code/diagnosis',
         name: 'FundDiagnosis',
         component: () => import('@/views/fund/FundDiagnosis.vue'),
-        meta: { title: '基金诊断' }
+        meta: { title: '基金诊断', parent: 'FundDetail' }
+      },
+      {
+        path: 'market-hub',
+        name: 'MarketHub',
+        component: () => import('@/views/market/MarketHub.vue'),
+        meta: { title: '行情' }
       },
       {
         path: 'thermometer',
@@ -101,7 +107,7 @@ const routes = [
         path: 'funds/:code/style-drift',
         name: 'StyleDrift',
         component: () => import('@/views/fund/StyleDrift.vue'),
-        meta: { title: '风格漂移' }
+        meta: { title: '风格漂移', parent: 'FundDetail' }
       },
       {
         path: 'managers/:id',
@@ -119,13 +125,13 @@ const routes = [
         path: 'funds/:code/attribution',
         name: 'Attribution',
         component: () => import('@/views/fund/Attribution.vue'),
-        meta: { title: '业绩归因' }
+        meta: { title: '业绩归因', parent: 'FundDetail' }
       },
       {
         path: 'funds/:code/holdings/penetration',
         name: 'PositionPenetration',
         component: () => import('@/views/fund/PositionPenetration.vue'),
-        meta: { title: '持仓穿透' }
+        meta: { title: '持仓穿透', parent: 'FundDetail' }
       },
       {
         path: 'alerts',
@@ -138,6 +144,18 @@ const routes = [
         name: 'Portfolios',
         component: () => import('@/views/fund/Portfolio.vue'),
         meta: { title: '我的组合', requiresAuth: true }
+      },
+      {
+        path: 'simulation',
+        name: 'Simulation',
+        component: () => import('@/views/fund/Simulation.vue'),
+        meta: { title: '模拟交易', requiresAuth: true }
+      },
+      {
+        path: 'sector-rotation',
+        name: 'SectorRotation',
+        component: () => import('@/views/market/SectorRotation.vue'),
+        meta: { title: '行业轮动' }
       }
     ]
   },
@@ -152,25 +170,43 @@ const routes = [
     name: 'Register',
     component: () => import('@/views/user/Register.vue'),
     meta: { title: '注册' }
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'NotFound',
+    redirect: '/watchlist'
   }
 ]
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
+  routes,
+  // 返回时恢复滚动位置，前进时滚动到顶部
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    return { top: 0 }
+  }
 })
 
 router.beforeEach((to, from, next) => {
   document.title = `${to.meta.title || '基金分析系统'} - 基金分析系统`
   const token = localStorage.getItem('token')
+
   // 登录/注册页：已登录用户跳转首页
   const isAuthPage = ['/login', '/register'].includes(to.path)
   if (isAuthPage && token) {
     next('/')
-  } else {
-    // 游客模式：所有页面都可以访问，无需登录
-    next()
+    return
   }
+
+  // 需要登录的页面：未登录跳转登录页
+  if (to.meta.requiresAuth && !token) {
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
+  }
+
+  // 游客模式：其他页面都可以访问
+  next()
 })
 
 export default router

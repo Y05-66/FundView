@@ -9,6 +9,7 @@
   --text-primary: var(--text-primary, #e8e8f0);
   --text-regular: var(--text-primary, #b0b0c0);
   --text-secondary: var(--text-secondary, #8b8b9e);
+  --text-tertiary: var(--text-dim, #555);
   --border-color: var(--border-primary, rgba(200, 200, 220, 0.06));
   --text-on-accent: var(--text-on-accent, #e8e8f0);
   --tint-03: rgba(200,200,220,0.03);
@@ -29,24 +30,39 @@
   box-sizing: border-box;
 }
 
+::selection {
+  background: rgba(79, 142, 255, 0.3);
+  color: #fff;
+}
+
 body {
   font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
   background-color: var(--bg-primary, var(--bg-color));
   color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+/* 隐藏导航菜单滚动条 */
+.nav-menu::-webkit-scrollbar {
+  display: none;
+}
+.nav-menu {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 .page-container {
-  max-width: 1200px;
+  max-width: 1400px;
   margin: 0 auto;
   padding: 20px;
 }
 
 .card {
   background: var(--card-bg);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 20px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border-primary, rgba(200, 200, 220, 0.03));
 }
 
@@ -59,7 +75,7 @@ body {
   border-bottom: 1px solid var(--border-color);
 
   h3 {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
   }
@@ -85,6 +101,60 @@ body {
 .text-success { color: var(--success-color); }
 .text-danger { color: var(--danger-color); }
 .text-warning { color: var(--warning-color); }
+.text-rise { color: var(--danger-color); }
+.text-fall { color: var(--success-color); }
+
+/* 统一表格样式 */
+.el-table th.el-table__cell {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary, #8b8b9e);
+  padding: 10px 8px;
+}
+
+.el-table td.el-table__cell {
+  font-size: 13px;
+  padding: 8px;
+}
+
+/* 统一空状态样式 */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+}
+
+.empty-state .el-icon {
+  color: var(--text-secondary, #8b8b9e);
+  margin-bottom: 12px;
+}
+
+.empty-state .empty-text {
+  font-size: 14px;
+  color: var(--text-secondary, #8b8b9e);
+  margin: 0;
+}
+
+.empty-state .empty-hint {
+  font-size: 12px;
+  color: var(--text-tertiary, #555);
+  margin-top: 4px;
+}
+
+/* 统一 action 按钮样式 */
+.action-btn {
+  background: var(--tint-06) !important;
+  border: 1px solid var(--border-color) !important;
+  color: var(--primary-color) !important;
+  font-weight: 500;
+  border-radius: 6px;
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: var(--tint-10) !important;
+    border-color: var(--primary-color) !important;
+    transform: translateY(-1px);
+  }
+}
 
 .health-grade {
   display: inline-flex;

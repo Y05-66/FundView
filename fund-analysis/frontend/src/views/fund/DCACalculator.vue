@@ -1,3 +1,15 @@
+<!--
+  DCACalculator - 基金定投计算器/回测页面
+
+  主要功能：
+  - 定投参数设置（定投金额、定投周期、定投日期、回测时间范围）
+  - 定投回测计算（基于历史净值模拟定投收益）
+  - 收益曲线图（定投成本 vs 市值走势）
+  - 定投收益统计（总投入、当前市值、总收益、年化收益率）
+  - 定投明细记录（每次买入的份额、净值、累计份额）
+
+  路由：/funds/:code/dca
+-->
 <template>
   <div class="page-container dca-page">
     <div class="card dark-card">
@@ -259,7 +271,7 @@
 import { ref, reactive, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getFundDetail, getFundNav, smartDcaBacktest } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -279,6 +291,10 @@ const result = ref(null)
 const chartRef = ref(null)
 let chart = null
 
+/**
+ * 获取基金基本信息，填充基金名称（普通定投模式）
+ * 失焦基金代码输入框时触发
+ */
 async function fetchFundInfo() {
   if (!fundCode.value) return
   try {
@@ -289,6 +305,11 @@ async function fetchFundInfo() {
   }
 }
 
+/**
+ * 执行普通定投回测计算
+ * 根据历史净值数据模拟按固定周期定投，计算总投入、期末市值、收益率、年化收益率等指标
+ * 年化收益率公式：(期末市值 / 总投入) ^ (1 / 年数) - 1
+ */
 async function calculate() {
   if (!fundCode.value) return
   calculating.value = true
@@ -368,6 +389,10 @@ async function calculate() {
   }
 }
 
+/**
+ * 渲染普通定投收益走势图
+ * 对比累计市值与累计投入两条曲线，展示定投收益变化过程
+ */
 function renderChart() {
   if (!chartRef.value || !result.value) return
   if (chart) chart.dispose()
@@ -452,6 +477,9 @@ const smartParams = reactive({
   base_amount: 1000
 })
 
+/**
+ * 获取基金基本信息，填充基金名称（智能定投模式）
+ */
 async function fetchSmartFundInfo() {
   if (!smartCode.value) return
   try {
@@ -462,6 +490,15 @@ async function fetchSmartFundInfo() {
   }
 }
 
+/**
+ * 执行智能定投回测分析
+ * 根据所选策略（估值/均线/目标止盈/回撤补仓）组装参数并调用后端回测接口
+ * 支持策略：
+ * - valuation: 估值定投（根据 PE 百分位调整投入金额）
+ * - ma: 均线定投（根据均线偏离度调整投入）
+ * - target: 目标止盈（达到目标收益自动止盈）
+ * - drawdown: 回撤补仓（大幅回撤时加仓）
+ */
 async function runSmartBacktest() {
   if (!smartCode.value) return
   smartLoading.value = true
@@ -500,6 +537,10 @@ async function runSmartBacktest() {
   }
 }
 
+/**
+ * 渲染智能定投对比走势图
+ * 展示智能定投市值、累计投入曲线，若存在普通定投数据则叠加对比
+ */
 function renderSmartChart() {
   if (!smartChartRef.value || !smartResult.value) return
   if (smartChart) smartChart.dispose()
@@ -582,6 +623,8 @@ function renderSmartChart() {
 }
 
 // ========== Lifecycle ==========
+
+/** 窗口大小变化时重绘所有图表 */
 function handleResize() {
   chart?.resize()
   smartChart?.resize()

@@ -1,3 +1,16 @@
+<!--
+  Profile - 用户个人中心页面
+
+  主要功能：
+  - 用户信息展示与编辑（头像、昵称、个人简介）
+  - 头像选择器（多款预设头像可选）
+  - 收益日历（自选基金的每日收益汇总）
+  - 账户安全设置（修改密码）
+  - 主题切换（8种深色主题可选）
+
+  路由：/profile
+  权限：需要登录（requiresAuth: true）
+-->
 <template>
   <div class="page-container">
     <el-page-header @back="router.back()" class="page-header-bar">
@@ -136,7 +149,7 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { updateProfile } from '@/api/user'
 import { getWatchlist, getWatchlistEstimates, getPortfolioRisk, getPortfolioOverlap } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import AvatarPicker from '@/components/AvatarPicker.vue'
 
@@ -177,13 +190,17 @@ onMounted(async () => {
     riskLevel.value = info.riskLevel || 3
   } catch (e) { console.error(e) }
   fetchPortfolioData()
-  window.addEventListener('resize', () => {
-    allocationChart?.resize()
-    navCurveChart?.resize()
-  })
+  window.addEventListener('resize', handleResize)
 })
 
+// 命名函数，确保 onUnmounted 能移除监听器
+function handleResize() {
+  allocationChart?.resize()
+  navCurveChart?.resize()
+}
+
 onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
   allocationChart?.dispose()
   navCurveChart?.dispose()
 })
@@ -311,6 +328,10 @@ function renderAllocationChart() {
 
 /**
  * 渲染组合净值走势曲线图
+ *
+ * NOTE: 当前使用随机漫步模拟数据作为占位。
+ * 真实实现需要后端提供组合净值历史API端点（例如 GET /api/v1/portfolio/nav-history），
+ * 返回用户自选组合在各日期的加权净值数据。待后端API就绪后替换此模拟逻辑。
  */
 function renderNavCurve() {
   if (!navCurveRef.value) return
@@ -449,7 +470,7 @@ function formatReturn(val) {
 .card-header h3 {
   color: var(--text-primary, #e8e8f0);
   margin: 0 0 24px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 

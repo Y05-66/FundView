@@ -1,3 +1,16 @@
+/**
+ * 基金健康评分页面
+ *
+ * 展示单只基金的综合健康评分，包含 6 个维度的雷达图和分项得分条形图。
+ * 评分体系：收益能力(25%)、风险控制(25%)、经理能力(20%)、持仓质量(15%)、规模适配(10%)、费率竞争力(5%)。
+ *
+ * 主要功能：
+ * - 综合健康评分和等级展示
+ * - 6 维度雷达图可视化（ECharts）
+ * - 各维度分项得分和进度条展示
+ * - 评分颜色分级（>=80 红色高分、>=60 橙色中等、<40 灰色低分）
+ * - 通过基金代码参数加载对应数据
+ */
 const { getHealthScore } = require('../../utils/api')
 const { getGradeDesc } = require('../../utils/format')
 const themeBehavior = require('../../utils/theme-behavior')
@@ -92,6 +105,7 @@ Page({
                 }]
               }]
             })
+            this.radarChart = chart
             canvas.setChart(chart)
           }
         }
@@ -99,5 +113,10 @@ Page({
     } catch (e) {
       console.warn('ECharts not loaded:', e.message)
     }
+  },
+
+  // 清理雷达图 ECharts 实例
+  onUnload() {
+    if (this.radarChart) { this.radarChart.dispose(); this.radarChart = null }
   }
 })

@@ -1,3 +1,11 @@
+<!--
+  DailyLeaderboard - 每日涨跌幅排行榜，展示当日领涨/领跌基金
+
+  主要功能：
+  - 涨幅榜与跌幅榜切换，按基金类型筛选
+  - 实时更新当日涨跌数据，支持查看详情
+  - 数据来源：GET /api/v1/rankings/daily
+-->
 <template>
   <div class="page-container">
     <!-- Leaderboard -->
@@ -80,7 +88,7 @@
 
         <!-- Empty State -->
         <div v-if="!loading && displayList.length === 0" class="empty-state">
-          <el-icon :size="40" :color="'var(--text-dim, #555)'"><DataLine /></el-icon>
+          <el-icon :size="48" :color="'var(--text-dim, #555)'"><DataLine /></el-icon>
           <p>暂无排行数据</p>
           <p class="empty-hint">等待更新实际涨幅数据</p>
         </div>
@@ -115,6 +123,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getRankings } from '@/api/fund'
 import { getBeijingTime, getLastTradingDay } from '@/utils/tradingDay'
+import { invalidateCacheByPrefix } from '@/utils/cache'
 import { Refresh, Top, Bottom, DataLine, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
 
 const router = useRouter()
@@ -164,6 +173,8 @@ function toggleSortOrder(order) {
   sortOrder.value = order
   currentPage.value = 1
   expanded.value = false
+  // 清除排行榜所有缓存，确保获取新排序的数据
+  invalidateCacheByPrefix('/rankings/hot')
   fetchRanking(1, pageSize)
   resetCountdown()
 }
@@ -216,11 +227,12 @@ function collapse() {
   expanded.value = false
 }
 
-// Refresh (reset to page 1)
+// Refresh (保持当前已加载的条目数)
 async function refresh() {
   refreshing.value = true
+  const currentSize = Math.max(pageSize, allList.value.length)
   currentPage.value = 1
-  await fetchRanking(1, currentPage.value * pageSize)
+  await fetchRanking(1, currentSize)
   refreshing.value = false
   resetCountdown()
 }
@@ -245,14 +257,15 @@ function resetCountdown() {
 function startCountdown() {
   countdownTimer = setInterval(() => {
     refreshCountdown.value--
-    if (refreshCountdown.value <= 0) {
+    // !refreshing.value 防止 API 响应慢时重复触发刷新
+    if (refreshCountdown.value <= 0 && !refreshing.value) {
       refresh()
     }
   }, 1000)
 }
 
 function startAutoRefresh() {
-  // 数据刷新由后台调度器处理，前端不主动轮询
+  startCountdown()
 }
 
 function stopAutoRefresh() {
@@ -539,6 +552,15 @@ onUnmounted(() => {
   transform: scale(0.95);
 }
 
+/* Color Classes */
+.text-rise {
+  color: #f5222d !important;
+}
+
+.text-fall {
+  color: #52c41a !important;
+}
+
 /* Responsive */
 @media (max-width: 600px) {
   .leaderboard-card {
@@ -562,6 +584,18 @@ onUnmounted(() => {
 
   .return-value {
     font-size: 14px;
+  }
+
+  .period-returns {
+    gap: 8px;
+  }
+
+  .period-item {
+    min-width: 44px;
+  }
+
+  .period-value {
+    font-size: 11px;
   }
 }
 </style>

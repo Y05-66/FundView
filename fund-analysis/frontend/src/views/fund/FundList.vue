@@ -1,3 +1,12 @@
+<!--
+  FundList - 基金列表页面，展示基金分类概览与筛选
+
+  主要功能：
+  - 按类型（股票/混合/债券/货币等）分类浏览，支持搜索与多维度排序
+  - 实时估值显示（交易时段自动刷新），分页加载
+  - 右侧市场指数面板（上证/深证/创业板等实时行情）
+  - 数据来源：GET /api/v1/funds, /api/v1/market/indices
+-->
 <template>
   <div class="page-container fund-list-page">
     <div class="main-layout">
@@ -74,6 +83,7 @@
                 placeholder="输入基金代码或名称"
                 clearable
                 @keyup.enter="handleSearch"
+                @keyup.escape="showSuggestions = false"
                 @input="handleSuggestionInput"
                 @focus="onSearchFocus"
                 @blur="onSearchBlur"
@@ -256,12 +266,19 @@
                 <div class="action-btns">
                   <el-button class="action-btn" @click="goDetail(row.fundCode)" size="small">详情</el-button>
                   <el-button class="action-btn" @click="goHealth(row.fundCode)" size="small">评分</el-button>
-                  <el-button class="action-btn watchlist-btn" @click="quickAddToWatchlist(row)" size="small">
+                  <el-button class="action-btn watchlist-btn" @click="quickAddToWatchlist(row)" size="small" aria-label="添加到自选">
                     <el-icon><Star /></el-icon>
                   </el-button>
                 </div>
               </template>
             </el-table-column>
+            <template #empty>
+              <div class="empty-state">
+                <el-icon :size="48" class="empty-icon"><Search /></el-icon>
+                <p class="empty-text" v-if="searchKeyword">未找到 "{{ searchKeyword }}" 相关基金</p>
+                <p class="empty-text" v-else>暂无基金数据</p>
+              </div>
+            </template>
           </el-table>
           <div class="pagination-wrapper">
             <el-pagination
@@ -362,7 +379,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getFundList, getNewFunds, getHotFunds, getMarketIndices, getMarketIndexTrend, getMarketIndexMinute, getSuggestions } from '@/api/fund'
 import api from '@/api'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { Clock } from '@element-plus/icons-vue'
 import dataUpdateWs from '@/utils/websocket'
@@ -380,7 +397,10 @@ const sortParams = ref({ sortBy: 'daily_return', sortOrder: 'desc' })
 // 搜索历史
 const SEARCH_HISTORY_KEY = 'fund_search_history'
 const MAX_HISTORY = 10
-const searchHistory = ref(JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]'))
+// 防御性解析：localStorage 数据可能损坏
+let parsedSearchHistory = []
+try { parsedSearchHistory = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]') } catch (e) { localStorage.removeItem(SEARCH_HISTORY_KEY) }
+const searchHistory = ref(parsedSearchHistory)
 
 function addToHistory(item) {
   const existing = searchHistory.value.findIndex(h => h.fundCode === item.fundCode)
@@ -410,11 +430,12 @@ function toggleDailyReturnSort() {
   if (dailyReturnSort.value) {
     sortParams.value.sortBy = 'daily_return'
     sortParams.value.sortOrder = dailyReturnSort.value
+    isHotMode.value = false
   } else {
     sortParams.value.sortBy = 'daily_return'
     sortParams.value.sortOrder = 'desc'
+    // 恢复默认排序时，不强制关闭热门模式
   }
-  isHotMode.value = false
   pagination.value.page = 1
   fetchFunds()
 }
@@ -472,11 +493,15 @@ async function fetchNewFunds() {
   } catch (e) { console.error(e) }
 }
 
-// 今天的日期，用于判断是否显示日期标签
-const today = new Date().toISOString().split('T')[0]
+// 今天的日期，使用 computed 保证跨午夜自动更新
+const today = computed(() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+})
 
 const marketIndices = ref([])
 let marketRefreshTimer = null
+let fundListDebounceTimer = null
 
 // 指数详情弹窗
 const indexDialogVisible = ref(false)
@@ -612,7 +637,10 @@ async function fetchFunds() {
         const res = await getFundList(params)
         fundList.value = res.records || []
         pagination.value.total = res.total || 0
-      } catch (e) { console.error(e) }
+      } catch (e) {
+        console.error(e)
+        ElMessage.error('加载基金列表失败，请稍后重试')
+      }
       finally { loading.value = false }
       return
     }
@@ -630,7 +658,10 @@ async function fetchFunds() {
     const res = await getFundList(params)
     fundList.value = res.records || []
     pagination.value.total = res.total || 0
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('加载基金列表失败，请稍后重试')
+  }
   finally { loading.value = false }
 }
 
@@ -754,14 +785,11 @@ async function fetchSuggestions(keyword) {
 
 // 点击建议项：跳转到基金详情
 function goSuggestion(item) {
-  console.log('goSuggestion called:', item.fundCode, item.fundName)
   showSuggestions.value = false
   searchKeyword.value = ''
   addToHistory(item)
-  // 使用 window.location 确保跳转
-  const url = `/funds/${item.fundCode}`
-  console.log('Navigating to:', url)
-  window.location.href = url
+  // 使用 router.push 进行 SPA 跳转
+  router.push(`/funds/${item.fundCode}`)
 }
 
 function handleSortChange({ prop, order }) {
@@ -994,16 +1022,23 @@ onMounted(() => {
 
   fetchNewFunds()
   fetchMarketIndices()
-  // 大盘指数是实时数据，前端每10秒轮询（后端每5秒刷新）
-  marketRefreshTimer = setInterval(fetchMarketIndices, 10000)
+  // 大盘指数：WebSocket 实时推送为主，轮询为备用（WebSocket 断开时才启用）
+  marketRefreshTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && !dataUpdateWs.getStatus().isConnected) {
+      fetchMarketIndices()
+    }
+  }, 30000)
   // 预加载热门基金，点击搜索框时立即显示
   preloadHotFunds()
 
-  // 监听WebSocket基金列表更新
+  // 监听WebSocket基金列表更新（防抖，避免短时间内重复请求）
   unsubscribeFundList = dataUpdateWs.on('fund_list', (data) => {
     console.log('[FundList] 收到基金列表更新通知', data)
-    fetchFunds()
-    fetchCategoryStats()
+    if (fundListDebounceTimer) clearTimeout(fundListDebounceTimer)
+    fundListDebounceTimer = setTimeout(() => {
+      fetchFunds()
+      fetchCategoryStats()
+    }, 500)
   })
 
   // 监听WebSocket市场指数更新
@@ -1013,11 +1048,13 @@ onMounted(() => {
   })
 })
 
+// 清理所有定时器和 WebSocket 订阅
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
   if (marketRefreshTimer) clearInterval(marketRefreshTimer)
   if (suggestionTimer) clearTimeout(suggestionTimer)
   if (blurTimer) clearTimeout(blurTimer)
+  if (fundListDebounceTimer) clearTimeout(fundListDebounceTimer)
   if (indexChart) {
     indexChart.dispose()
     indexChart = null
@@ -1095,7 +1132,7 @@ onUnmounted(() => {
 }
 
 .amount-value {
-  color: #faad14;
+  color: var(--warning-color);
 }
 
 .category-grid {
@@ -1271,8 +1308,8 @@ onUnmounted(() => {
   left: 16px;
   width: 300px;
   margin-top: 4px;
-  background: #1a1a1a;
-  border: 1px solid #333;
+  background: var(--card-bg, #1a1a1a);
+  border: 1px solid var(--border-color, #333);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
   z-index: 9999;
@@ -1280,7 +1317,7 @@ onUnmounted(() => {
 }
 
 .search-history {
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--border-color, #333);
 
   .history-header {
     display: flex;
@@ -1288,7 +1325,7 @@ onUnmounted(() => {
     align-items: center;
     padding: 8px 14px;
     font-size: 12px;
-    color: #888;
+    color: var(--text-secondary);
   }
 
   .history-item {
@@ -1302,8 +1339,8 @@ onUnmounted(() => {
 .suggestions-divider {
   padding: 8px 14px 4px;
   font-size: 11px;
-  color: #888;
-  border-top: 1px solid #222;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-color);
 }
 
 .suggestion-item {
@@ -1320,7 +1357,7 @@ onUnmounted(() => {
 }
 
 .suggestion-item + .suggestion-item {
-  border-top: 1px solid #222;
+  border-top: 1px solid var(--border-color);
 }
 
 .suggestion-code {
@@ -1468,6 +1505,21 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
+.empty-state {
+  padding: 60px 0;
+  text-align: center;
+}
+.empty-icon {
+  color: var(--text-secondary);
+  opacity: 0.4;
+  margin-bottom: 16px;
+}
+.empty-text {
+  color: var(--text-secondary);
+  font-size: 14px;
+  margin: 0;
+}
+
 .return-cell {
   display: flex;
   align-items: center;
@@ -1574,26 +1626,13 @@ onUnmounted(() => {
   padding: 2px 4px;
 }
 
-.action-btn {
-  background: rgba(79, 142, 255, 0.15) !important;
-  border: 1px solid rgba(79, 142, 255, 0.3) !important;
-  color: #4f8eff !important;
-  font-weight: 500;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.action-btn:hover {
-  background: rgba(79, 142, 255, 0.25) !important;
-  border-color: rgba(79, 142, 255, 0.5) !important;
-  transform: translateY(-1px);
-}
+/* action-btn styles are now in main.scss */
 
 /* 多周期涨幅 */
 .period-value {
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 /* 自选按钮 */

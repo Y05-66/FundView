@@ -1,3 +1,16 @@
+/**
+ * 大盘指数行情页面
+ *
+ * 展示主要市场指数的实时行情报价，支持 K 线图查看和周期切换。
+ * 数据每 5 秒自动刷新，页面显示时启动定时器，隐藏/卸载时清理。
+ *
+ * 主要功能：
+ * - 市场指数实时报价列表（上证、深证、创业板等）
+ * - 指数 K 线走势图（含成交量柱状图）
+ * - K 线周期切换（1月/3月/6月/1年）
+ * - 5 秒自动刷新实时数据
+ * - 跳转到大宗商品行情页
+ */
 const { getMarketIndices, getMarketIndexKline } = require('../../utils/api')
 const { formatMoney, formatChange, formatAmt, getReturnClass } = require('../../utils/format')
 const { createRefreshTimer } = require('../../utils/market')
@@ -22,7 +35,14 @@ Page({
     this.fetchIndices()
   },
 
+  onPullDownRefresh() {
+    this.fetchIndices().finally(() => {
+      wx.stopPullDownRefresh()
+    })
+  },
+
   onShow() {
+    if (this.refreshTimer) clearInterval(this.refreshTimer)
     this.refreshTimer = createRefreshTimer(() => {
       this.fetchIndices()
     }, 5000)
@@ -32,8 +52,10 @@ Page({
     if (this.refreshTimer) { clearInterval(this.refreshTimer); this.refreshTimer = null }
   },
 
+  // 清理定时器和 K 线图 ECharts 实例
   onUnload() {
     if (this.refreshTimer) { clearInterval(this.refreshTimer); this.refreshTimer = null }
+    if (this.klineChart) { this.klineChart.dispose(); this.klineChart = null }
   },
 
   goCommodities() {
@@ -42,7 +64,7 @@ Page({
 
   fetchIndices() {
     this.setData({ loading: true })
-    getMarketIndices().then(res => {
+    return getMarketIndices().then(res => {
       const list = (res || []).map(item => ({
         name: item.name,
         code: item.secid || item.code,
@@ -72,12 +94,13 @@ Page({
     if (!this.data.selectedCode) return
     getMarketIndexKline(this.data.selectedCode, { days: parseInt(this.data.klinePeriod) }).then(res => {
       this.renderKlineChart(res || [])
-    }).catch(() => {})
+    }).catch(() => { console.warn('K线数据加载失败') })
   },
 
   renderKlineChart(data) {
     if (!data || data.length === 0) return
     try {
+      if (this.klineChart) { this.klineChart.dispose(); this.klineChart = null }
       const echarts = require('../../ec-canvas/echarts')
       const dates = data.map(d => d.date)
       const closePrices = data.map(d => parseFloat(d.close || d.price))
@@ -96,12 +119,12 @@ Page({
                 { left: 50, right: 20, top: '75%', height: '15%' }
               ],
               xAxis: [
-                { type: 'category', data: dates, gridIndex: 0, ...theme.chartAxisStyle },
-                { type: 'category', data: dates, gridIndex: 1, ...theme.chartAxisStyle }
+                { type: 'category', data: dates, gridIndex: 0, ...theme.chartAxisStyle() },
+                { type: 'category', data: dates, gridIndex: 1, ...theme.chartAxisStyle() }
               ],
               yAxis: [
-                { type: 'value', gridIndex: 0, ...theme.chartAxisStyle },
-                { type: 'value', gridIndex: 1, ...theme.chartAxisStyle, splitNumber: 2 }
+                { type: 'value', gridIndex: 0, ...theme.chartAxisStyle() },
+                { type: 'value', gridIndex: 1, ...theme.chartAxisStyle(), splitNumber: 2 }
               ],
               series: [
                 {
@@ -124,6 +147,7 @@ Page({
                 }
               ]
             })
+            this.klineChart = chart
             canvas.setChart(chart)
           }
         }

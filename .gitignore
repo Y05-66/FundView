@@ -37,9 +37,8 @@ uploads/
 Thumbs.db
 desktop.ini
 
-# === Nginx 二进制文件 ===
-fund-analysis/nginx/nginx-1.26.2/nginx.exe
-fund-analysis/nginx/nginx-1.26.2/*.exe
+# === Nginx（整个目录，仅保留模板） ===
+fund-analysis/nginx/
 
 # === 数据库 ===
 *.sql.bak
@@ -51,8 +50,18 @@ dump.rdb
 # === 小程序 ===
 fund-analysis-miniapp/node_modules/
 fund-analysis-miniapp/.miniprogram/
+fund-analysis-miniapp/config/server.json
+fund-analysis-miniapp/project.private.config.json
 
 # === 其他 ===
 *.swp
 *.swo
 *~
+
+# === Claude Code ===
+.claude/
+
+# === 个人文档（不随项目上传） ===
+毕业论文_基金分析系统.md
+毕业设计答辩PP.pptx
+启动文档.md

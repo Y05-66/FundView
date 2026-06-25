@@ -1,3 +1,15 @@
+<!--
+  PositionPenetration - 基金持仓穿透分析页面
+
+  主要功能：
+  - 持仓层级穿透（从基金穿透到底层资产/行业/个股）
+  - 行业分布分析（饼图展示各行业占比）
+  - 重仓股明细（前十大持仓股票及其权重、涨跌幅）
+  - 持仓集中度分析（前 N 大持仓占比）
+  - 跨基金持仓重叠检测（用于组合管理）
+
+  路由：/funds/:code/penetration
+-->
 <template>
   <div class="page-container penetration-page">
     <div class="card dark-card">
@@ -83,7 +95,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getHoldingsPenetration, getPortfolioPenetration, getTopHoldings, getFundDetail } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 /**

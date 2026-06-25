@@ -1,3 +1,15 @@
+<!--
+  Login - 用户登录页面
+
+  主要功能：
+  - 用户名/密码登录表单
+  - 表单验证（用户名和密码非空校验）
+  - 登录成功后自动跳转到首页
+  - 登录失败错误提示
+  - 跳转注册页面链接
+
+  路由：/login
+-->
 <template>
   <div class="login-container">
     <div class="login-bg">
@@ -46,11 +58,12 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const formRef = ref(null)
 const loading = ref(false)
@@ -82,7 +95,13 @@ async function handleLogin() {
       localStorage.removeItem('remembered_username')
     }
     ElMessage.success('登录成功')
-    router.push('/')
+    const redirect = route.query.redirect
+    // 防止开放重定向攻击：只允许站内路径跳转
+    if (redirect && typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+      router.push(redirect)
+    } else {
+      router.push('/')
+    }
   } catch (e) { /* handled by interceptor */ }
   finally { loading.value = false }
 }

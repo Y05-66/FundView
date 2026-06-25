@@ -87,59 +87,64 @@ async function autoDiscover() {
   return new Promise((resolve) => {
     wx.getNetworkType({
       success: async (res) => {
-        if (res.networkType === 'none') {
-          resolve(null)
-          return
-        }
-
-        // 获取手机 IP
-        let phoneIp = ''
-
-        // 尝试从 WiFi 信息获取 IP
         try {
-          const wifiInfo = await new Promise((r) => {
-            wx.getConnectedWifi({
-              success: (w) => r(w.wifi || {}),
-              fail: () => r({})
+          if (res.networkType === 'none') {
+            resolve(null)
+            return
+          }
+
+          // 获取手机 IP
+          let phoneIp = ''
+
+          // 尝试从 WiFi 信息获取 IP
+          try {
+            const wifiInfo = await new Promise((r) => {
+              wx.getConnectedWifi({
+                success: (w) => r(w.wifi || {}),
+                fail: () => r({})
+              })
             })
-          })
-          // iOS 不一定返回 IP，Android 可能返回
-          if (wifiInfo.IP) {
-            phoneIp = wifiInfo.IP
+            // iOS 不一定返回 IP，Android 可能返回
+            if (wifiInfo.IP) {
+              phoneIp = wifiInfo.IP
+            }
+          } catch (e) {
+            // ignore
+          }
+
+          // 如果没获取到 IP，用一种更简单的方式：
+          // 直接尝试常见的网段
+          const commonSubnets = ['192.168.1', '192.168.0', '192.168.31', '10.0.0', '10.10.10']
+          const port = DEFAULT_PORT
+
+          let candidates = []
+
+          if (phoneIp) {
+            // 有手机 IP，优先测试同一网段
+            candidates = getSubnetHosts(phoneIp)
+          }
+
+          // 加上常见网段的网关
+          for (const subnet of commonSubnets) {
+            const gw = `${subnet}.1`
+            if (!candidates.includes(gw)) {
+              candidates.push(gw)
+            }
+          }
+
+          console.log('[Discovery] 尝试发现服务器，候选 IP:', candidates.length, '个')
+          const found = await findServer(candidates, port)
+
+          if (found) {
+            const baseUrl = `http://${found}:${port}/api/v1`
+            console.log('[Discovery] 发现服务器:', baseUrl)
+            resolve({ ip: found, port, baseUrl })
+          } else {
+            console.log('[Discovery] 未发现服务器')
+            resolve(null)
           }
         } catch (e) {
-          // ignore
-        }
-
-        // 如果没获取到 IP，用一种更简单的方式：
-        // 直接尝试常见的网段
-        const commonSubnets = ['192.168.1', '192.168.0', '192.168.31', '10.0.0', '10.10.10']
-        const port = DEFAULT_PORT
-
-        let candidates = []
-
-        if (phoneIp) {
-          // 有手机 IP，优先测试同一网段
-          candidates = getSubnetHosts(phoneIp)
-        }
-
-        // 加上常见网段的网关
-        for (const subnet of commonSubnets) {
-          const gw = `${subnet}.1`
-          if (!candidates.includes(gw)) {
-            candidates.push(gw)
-          }
-        }
-
-        console.log('[Discovery] 尝试发现服务器，候选 IP:', candidates.length, '个')
-        const found = await findServer(candidates, port)
-
-        if (found) {
-          const baseUrl = `http://${found}:${port}/api/v1`
-          console.log('[Discovery] 发现服务器:', baseUrl)
-          resolve({ ip: found, port, baseUrl })
-        } else {
-          console.log('[Discovery] 未发现服务器')
+          console.error('[Discovery] auto-discover failed:', e)
           resolve(null)
         }
       },

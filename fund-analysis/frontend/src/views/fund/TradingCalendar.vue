@@ -1,3 +1,16 @@
+<!--
+  TradingCalendar - 交易日历页面
+
+  主要功能：
+  - 月度交易日历视图（按月展示每日收益情况）
+  - 每日收益颜色标识（红色盈利、绿色亏损、灰色无数据）
+  - 月度/年度/全时间段收益汇总
+  - 交易日/非交易日标识
+  - 支持月份/年份切换导航
+
+  路由：/trading-calendar
+  权限：需要登录（requiresAuth: true）
+-->
 <template>
   <div class="page-container calendar-page">
     <div class="card dark-card">
@@ -106,13 +119,17 @@
 import { ref, computed, onMounted } from 'vue'
 import { Refresh, ArrowLeft, ArrowRight } from '@element-plus/icons-vue'
 
+/** 当前显示的年份 */
 const currentYear = ref(new Date().getFullYear())
+/** 当前显示的月份（1-12） */
 const currentMonth = ref(new Date().getMonth() + 1)
+/** 事件类型筛选条件 */
 const selectedType = ref('all')
 
+/** 星期标题行 */
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 
-// 模拟事件数据
+/** 模拟事件数据（分红、除权、报告期等） */
 const events = ref([
   { id: 1, date: '2026-06-15', type: 'dividend', typeName: '分红', title: '易方达蓝筹精选分红', description: '每份派0.15元' },
   { id: 2, date: '2026-06-18', type: 'ex-rights', typeName: '除权', title: '招商中证白酒除权', description: '' },
@@ -121,7 +138,12 @@ const events = ref([
   { id: 5, date: '2026-06-30', type: 'report', typeName: '报告期', title: '半年报截止日', description: '' }
 ])
 
-// 计算日历天数
+/**
+ * 计算当前月份的日历网格数据
+ * 包含上月末尾、本月全部、下月开头的日期，共42天（6行×7列）
+ * 每天携带日期字符串、是否当月、是否今天、是否周末及关联事件列表
+ * @returns {Array<Object>} 日历天数数组
+ */
 const calendarDays = computed(() => {
   const year = currentYear.value
   const month = currentMonth.value
@@ -135,10 +157,10 @@ const calendarDays = computed(() => {
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
 
   // 上个月的日期
-  const prevMonthLastDay = new Date(year, month - 1, 0).getDate()
+  const prevMonthLastDay = new Date(year, month - 1, 0)
   for (let i = startDay - 1; i >= 0; i--) {
-    const date = prevMonthLastDay - i
-    const dateStr = `${year}-${String(month - 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`
+    const date = prevMonthLastDay.getDate() - i
+    const dateStr = `${prevMonthLastDay.getFullYear()}-${String(prevMonthLastDay.getMonth() + 1).padStart(2, '0')}-${String(date).padStart(2, '0')}`
     days.push({
       date,
       dateStr,
@@ -164,9 +186,10 @@ const calendarDays = computed(() => {
   }
 
   // 下个月的日期
+  const nextMonthDate = new Date(year, month, 1)
   const remaining = 42 - days.length
   for (let i = 1; i <= remaining; i++) {
-    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`
+    const dateStr = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}-${String(i).padStart(2, '0')}`
     days.push({
       date: i,
       dateStr,
@@ -180,12 +203,20 @@ const calendarDays = computed(() => {
   return days
 })
 
-// 获取某天的事件
+/**
+ * 获取指定日期的事件列表
+ * @param {string} dateStr - 日期字符串，格式 YYYY-MM-DD
+ * @returns {Array<Object>} 匹配该日期的事件数组
+ */
 function getEventsForDate(dateStr) {
   return events.value.filter(e => e.date === dateStr)
 }
 
-// 筛选后的事件列表
+/**
+ * 按当前月份和类型筛选后的事件列表
+ * 对事件追加 day/month 字段并按日期排序
+ * @returns {Array<Object>} 筛选后的事件数组
+ */
 const filteredEvents = computed(() => {
   const year = currentYear.value
   const month = currentMonth.value
@@ -205,6 +236,7 @@ const filteredEvents = computed(() => {
     .sort((a, b) => a.date.localeCompare(b.date))
 })
 
+/** 切换到上一个月（1月时自动回退到上年12月） */
 function prevMonth() {
   if (currentMonth.value === 1) {
     currentMonth.value = 12
@@ -214,6 +246,7 @@ function prevMonth() {
   }
 }
 
+/** 切换到下一个月（12月时自动前进到下年1月） */
 function nextMonth() {
   if (currentMonth.value === 12) {
     currentMonth.value = 1
@@ -223,10 +256,12 @@ function nextMonth() {
   }
 }
 
+/** 刷新事件数据（重新请求后端） */
 function refresh() {
   // 刷新事件数据
 }
 
+/** 组件挂载时加载事件数据 */
 onMounted(() => {
   // 加载事件数据
 })

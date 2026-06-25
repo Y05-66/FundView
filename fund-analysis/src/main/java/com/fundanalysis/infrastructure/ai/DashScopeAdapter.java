@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -65,6 +66,10 @@ public class DashScopeAdapter implements AiPort {
     @Value("${ai.fallback-models:qwen-plus,qwen-long,qwen-turbo-latest}")
     private String fallbackModels;
 
+    /** 视觉模型名称，用于图片识别（截图导入等场景） */
+    @Value("${ai.vision-model:qwen-vl-plus}")
+    private String visionModel;
+
     /** 百炼平台 API 基础地址，兼容 OpenAI 接口格式 */
     @Value("${ai.base-url:https://dashscope.aliyuncs.com/compatible-mode/v1}")
     private String baseUrl;
@@ -107,8 +112,8 @@ public class DashScopeAdapter implements AiPort {
         volatile boolean available = true;
         /** 最近一次失败的时间戳（毫秒） */
         volatile long lastFailTime = 0;
-        /** 连续失败次数，成功后重置为0 */
-        volatile int consecutiveFails = 0;
+        /** 连续失败次数，成功后重置为0（使用 AtomicInteger 保证原子性） */
+        final java.util.concurrent.atomic.AtomicInteger consecutiveFails = new java.util.concurrent.atomic.AtomicInteger(0);
 
         /** 不可用模型的重试间隔：30分钟（毫秒） */
         private static final long RETRY_INTERVAL_MS = 30 * 60 * 1000;
@@ -117,11 +122,11 @@ public class DashScopeAdapter implements AiPort {
          * 记录一次调用失败。连续失败达到3次后将模型标记为不可用。
          */
         void recordFail() {
-            consecutiveFails++;
+            int fails = consecutiveFails.incrementAndGet();
             lastFailTime = System.currentTimeMillis();
-            if (consecutiveFails >= 3) {
+            if (fails >= 3) {
                 available = false;
-                log.warn("模型连续失败{}次，标记为不可用", consecutiveFails);
+                log.warn("模型连续失败{}次，标记为不可用", fails);
             }
         }
 
@@ -129,7 +134,7 @@ public class DashScopeAdapter implements AiPort {
          * 记录一次调用成功，重置连续失败计数并恢复模型可用状态。
          */
         void recordSuccess() {
-            consecutiveFails = 0;
+            consecutiveFails.set(0);
             available = true;
         }
 
@@ -206,7 +211,7 @@ public class DashScopeAdapter implements AiPort {
 
         // 兜底策略：所有模型都不可用时，强制重置主模型（避免系统完全不可用）
         log.warn("所有模型都不可用，重置使用主模型: {}", primaryModel);
-        modelStatusMap.get(primaryModel).consecutiveFails = 0;
+        modelStatusMap.get(primaryModel).consecutiveFails.set(0);
         modelStatusMap.get(primaryModel).available = true;
         currentModelIndex.set(0);
         return primaryModel;
@@ -309,6 +314,27 @@ public class DashScopeAdapter implements AiPort {
         }
 
         throw new RuntimeException("所有 AI 模型都不可用", lastException);
+    }
+
+    /**
+     * 使用视觉模型识别图片内容（用于截图导入等场景）
+     *
+     * @param imageBase64 图片的 base64 编码
+     * @param prompt      识别提示词
+     * @return AI 模型的回复文本
+     */
+    public String chatWithVision(String imageBase64, String prompt) {
+        String dataUrl = "data:image/png;base64," + imageBase64;
+        ChatMessage visionMsg = ChatMessage.withImage("user", prompt, dataUrl);
+        List<ChatMessage> messages = List.of(visionMsg);
+
+        log.info("使用视觉模型 {} 进行图片识别", visionModel);
+        try {
+            return doChat(messages, visionModel);
+        } catch (Exception e) {
+            log.error("视觉模型调用失败: {}", e.getMessage());
+            throw new RuntimeException("图片识别失败: " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -433,12 +459,22 @@ public class DashScopeAdapter implements AiPort {
             EventSource.Factory factory = EventSources.createFactory(httpClient);
 
             final String finalModel = model;
+            // Guards to ensure onComplete/onError are invoked at most once,
+            // preventing duplicate callbacks from onEvent [DONE] + onClosed, etc.
+            final AtomicBoolean completeGuard = new AtomicBoolean(false);
+            final AtomicBoolean errorGuard = new AtomicBoolean(false);
+            // 追踪是否收到 [DONE] 信号，避免在连接异常断开时错误标记模型为健康
+            final AtomicBoolean doneReceived = new AtomicBoolean(false);
+
             factory.newEventSource(request, new EventSourceListener() {
                 @Override
                 public void onEvent(EventSource eventSource, String id, String type, String data) {
                     if ("[DONE]".equals(data)) {
+                        doneReceived.set(true);
                         recordSuccess(finalModel);
-                        onComplete.run();
+                        if (completeGuard.compareAndSet(false, true)) {
+                            onComplete.run();
+                        }
                         return;
                     }
 
@@ -456,7 +492,9 @@ public class DashScopeAdapter implements AiPort {
                                 eventSource.cancel();
                                 throw new AiQuotaException("AI 服务额度不足: " + errorMsg);
                             }
-                            onError.accept(new RuntimeException("AI 服务错误: " + errorMsg));
+                            if (errorGuard.compareAndSet(false, true)) {
+                                onError.accept(new RuntimeException("AI 服务错误: " + errorMsg));
+                            }
                             return;
                         }
 
@@ -475,23 +513,37 @@ public class DashScopeAdapter implements AiPort {
                 @Override
                 public void onFailure(EventSource eventSource, Throwable t, Response response) {
                     if (t instanceof AiQuotaException) {
-                        onError.accept(t);
+                        if (errorGuard.compareAndSet(false, true)) {
+                            onError.accept(t);
+                        }
                         return;
                     }
 
                     if (t != null) {
                         log.error("SSE 流式连接失败", t);
-                        onError.accept(t);
+                        if (errorGuard.compareAndSet(false, true)) {
+                            onError.accept(t);
+                        }
                     } else if (response != null) {
                         log.error("SSE 流式响应失败: {}", response.code());
-                        onError.accept(new RuntimeException("AI 服务响应失败: " + response.code()));
+                        if (errorGuard.compareAndSet(false, true)) {
+                            onError.accept(new RuntimeException("AI 服务响应失败: " + response.code()));
+                        }
                     }
                 }
 
                 @Override
                 public void onClosed(EventSource eventSource) {
-                    recordSuccess(finalModel);
-                    onComplete.run();
+                    // 只有在正常收到 [DONE] 信号时才标记模型为健康
+                    // 如果连接异常断开（未收到 [DONE]），不重置 consecutiveFails 计数
+                    if (doneReceived.get()) {
+                        recordSuccess(finalModel);
+                    } else {
+                        log.warn("SSE 连接异常断开，未收到 [DONE] 信号, model={}", finalModel);
+                    }
+                    if (completeGuard.compareAndSet(false, true)) {
+                        onComplete.run();
+                    }
                 }
             });
 
@@ -520,8 +572,30 @@ public class DashScopeAdapter implements AiPort {
      * @return 构建好的请求体 Map 对象
      */
     private Map<String, Object> buildRequestBody(List<ChatMessage> messages, String model, boolean stream) {
-        List<Map<String, String>> messageList = messages.stream()
-                .map(m -> Map.of("role", m.role(), "content", m.content()))
+        List<Map<String, Object>> messageList = messages.stream()
+                .map(m -> {
+                    Map<String, Object> msg = new HashMap<>();
+                    msg.put("role", m.role());
+                    if (m.isMultimodal()) {
+                        // 多模态消息：content 为数组格式
+                        List<Map<String, Object>> contentParts = new ArrayList<>();
+                        for (ChatMessage.ContentPart part : m.parts()) {
+                            Map<String, Object> partMap = new HashMap<>();
+                            partMap.put("type", part.type());
+                            if ("text".equals(part.type())) {
+                                partMap.put("text", part.text());
+                            } else if ("image_url".equals(part.type())) {
+                                partMap.put("image_url", Map.of("url", part.imageUrl()));
+                            }
+                            contentParts.add(partMap);
+                        }
+                        msg.put("content", contentParts);
+                    } else {
+                        // 纯文本消息
+                        msg.put("content", m.content());
+                    }
+                    return msg;
+                })
                 .collect(Collectors.toList());
 
         Map<String, Object> body = new HashMap<>();
@@ -563,7 +637,7 @@ public class DashScopeAdapter implements AiPort {
             ModelStatus ms = modelStatusMap.get(m);
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("available", ms != null ? ms.available : false);
-            detail.put("consecutiveFails", ms != null ? ms.consecutiveFails : 0);
+            detail.put("consecutiveFails", ms != null ? ms.consecutiveFails.get() : 0);
             detail.put("lastFailTime", ms != null ? ms.lastFailTime : 0);
             modelDetails.put(m, detail);
         }
@@ -614,7 +688,7 @@ public class DashScopeAdapter implements AiPort {
      */
     public void resetAllModels() {
         for (ModelStatus status : modelStatusMap.values()) {
-            status.consecutiveFails = 0;
+            status.consecutiveFails.set(0);
             status.available = true;
             status.lastFailTime = 0;
         }

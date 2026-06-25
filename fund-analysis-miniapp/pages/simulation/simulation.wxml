@@ -1,0 +1,268 @@
+<view class="page">
+  <!-- 未登录提示 -->
+  <view wx:if="{{!isLoggedIn}}" class="login-prompt">
+    <text class="prompt-text">请先登录后使用模拟交易</text>
+  </view>
+
+  <!-- 账户概览 -->
+  <view class="account-card" wx:if="{{account && isLoggedIn}}">
+    <view class="account-header">
+      <text class="account-title">模拟账户</text>
+      <view class="reset-btn" bindtap="handleReset">重置</view>
+    </view>
+    <view class="stats-row">
+      <view class="stat-item">
+        <text class="stat-label">总资产</text>
+        <text class="stat-value">{{account.totalAssets}}</text>
+      </view>
+      <view class="stat-item">
+        <text class="stat-label">总盈亏</text>
+        <text class="stat-value {{account.profitClass}}">{{account.totalProfit}}</text>
+      </view>
+      <view class="stat-item">
+        <text class="stat-label">收益率</text>
+        <text class="stat-value {{account.profitClass}}">{{account.totalReturnRate}}%</text>
+      </view>
+    </view>
+    <view class="stats-row">
+      <view class="stat-item">
+        <text class="stat-label">可用余额</text>
+        <text class="stat-value">{{account.cashBalance}}</text>
+      </view>
+      <view class="stat-item">
+        <text class="stat-label">持仓数</text>
+        <text class="stat-value">{{positions.length}}</text>
+      </view>
+      <view class="stat-item">
+        <text class="stat-label">交易次数</text>
+        <text class="stat-value">{{report.totalTrades || '-'}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 未创建账户（仅已登录用户可见） -->
+  <view class="empty-card" wx:if="{{isLoggedIn && !account && !loading}}">
+    <text class="empty-text">还没有模拟账户</text>
+    <text class="empty-desc">100万虚拟资金，零风险练手</text>
+    <view class="create-btn" bindtap="handleCreateAccount">创建模拟账户</view>
+  </view>
+
+  <!-- 加载中 -->
+  <view class="loading-card" wx:if="{{loading}}">
+    <text class="loading-text">加载中...</text>
+  </view>
+
+  <!-- 收益曲线 -->
+  <view class="chart-card" wx:if="{{account}}">
+    <view class="chart-header">
+      <text class="chart-title">收益曲线</text>
+      <view class="period-tabs">
+        <view class="period-tab {{curveDays === item.value ? 'active' : ''}}"
+          wx:for="{{curvePeriods}}" wx:key="value"
+          bindtap="switchCurvePeriod" data-days="{{item.value}}">
+          {{item.label}}
+        </view>
+      </view>
+    </view>
+    <view class="chart-wrap">
+      <ec-canvas id="equityCurve" canvas-id="equityCurve" ec="{{ecEquity}}"></ec-canvas>
+    </view>
+  </view>
+
+  <!-- 收益日历 -->
+  <view class="calendar-card" wx:if="{{account}}">
+    <view class="calendar-header">
+      <text class="chart-title">收益日历</text>
+      <view class="calendar-nav">
+        <view class="nav-btn" bindtap="onCalendarMonthChange" data-delta="-1">‹</view>
+        <text class="calendar-title">{{calendarYear}}年{{calendarMonth}}月</text>
+        <view class="nav-btn" bindtap="onCalendarMonthChange" data-delta="1">›</view>
+      </view>
+    </view>
+    <view class="calendar-summary">
+      <view class="summary-item">
+        <text class="summary-label">月收益</text>
+        <text class="summary-value {{calendarData.monthProfit >= 0 ? 'text-rise' : 'text-fall'}}">
+          {{calendarData.monthProfit >= 0 ? '+' : ''}}{{calendarData.monthProfit}}
+        </text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">盈利天数</text>
+        <text class="summary-value text-rise">{{calendarData.profitableDays}}</text>
+      </view>
+      <view class="summary-item">
+        <text class="summary-label">亏损天数</text>
+        <text class="summary-value text-fall">{{calendarData.lossDays}}</text>
+      </view>
+    </view>
+    <view class="calendar-weekdays">
+      <text wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</text>
+    </view>
+    <view class="calendar-grid">
+      <view wx:for="{{calendarCells}}" wx:key="index" class="calendar-cell {{item.empty ? 'empty' : ''}} {{item.hasData ? 'has-data' : ''}}">
+        <text wx:if="{{item.day}}" class="cell-day">{{item.day}}</text>
+        <text wx:if="{{item.hasData && item.profit != null}}" class="cell-profit {{item.profitClass}}">
+          {{item.profit >= 0 ? '+' : ''}}{{item.profit}}
+        </text>
+      </view>
+    </view>
+  </view>
+
+  <!-- Tab 切换 -->
+  <view class="tab-bar" wx:if="{{account}}">
+    <view class="tab-item {{activeTab === 'positions' ? 'active' : ''}}" bindtap="switchTab" data-tab="positions">持仓</view>
+    <view class="tab-item {{activeTab === 'trades' ? 'active' : ''}}" bindtap="switchTab" data-tab="trades">交易记录</view>
+    <view class="tab-item {{activeTab === 'report' ? 'active' : ''}}" bindtap="switchTab" data-tab="report">绩效</view>
+  </view>
+
+  <!-- 持仓列表 -->
+  <view class="section" wx:if="{{account && activeTab === 'positions'}}">
+    <view class="section-header">
+      <text class="section-title">当前持仓</text>
+      <view class="buy-btn" bindtap="openBuyDialog">买入</view>
+    </view>
+    <view class="position-list">
+      <view class="position-item" wx:for="{{positions}}" wx:key="fundCode">
+        <view class="position-header" bindtap="goToDetail" data-code="{{item.fundCode}}">
+          <text class="fund-name">{{item.fundName}}</text>
+          <text class="fund-code">{{item.fundCode}}</text>
+        </view>
+        <view class="position-body">
+          <view class="position-info">
+            <text class="info-label">份额</text>
+            <text class="info-value">{{item.totalShares}}</text>
+          </view>
+          <view class="position-info">
+            <text class="info-label">成本</text>
+            <text class="info-value">{{item.avgCostNav}}</text>
+          </view>
+          <view class="position-info">
+            <text class="info-label">最新</text>
+            <text class="info-value">{{item.latestNav}}</text>
+          </view>
+          <view class="position-info">
+            <text class="info-label">市值</text>
+            <text class="info-value">{{item.marketValue}}</text>
+          </view>
+        </view>
+        <view class="position-footer">
+          <view class="profit-info">
+            <text class="profit-label">盈亏</text>
+            <text class="profit-value {{item.profitClass}}">¥{{item.unrealizedProfit}}</text>
+            <text class="profit-rate {{item.profitClass}}">{{item.unrealizedReturnRate}}%</text>
+          </view>
+          <view class="position-actions">
+            <view class="action-btn buy" bindtap="openBuyDialog" data-code="{{item.fundCode}}">加仓</view>
+            <view class="action-btn sell" bindtap="openSellDialog" data-code="{{item.fundCode}}" data-name="{{item.fundName}}" data-shares="{{item.totalShares}}" data-nav="{{item.latestNav}}">卖出</view>
+          </view>
+        </view>
+      </view>
+      <view class="empty-list" wx:if="{{positions.length === 0}}">
+        <text class="empty-text">暂无持仓</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 交易记录 -->
+  <view class="section" wx:if="{{account && activeTab === 'trades'}}">
+    <view class="trade-list">
+      <view class="trade-item" wx:for="{{trades}}" wx:key="id">
+        <view class="trade-header">
+          <text class="trade-type {{item.typeClass}}">{{item.typeText}}</text>
+          <text class="trade-time">{{item.tradeTime}}</text>
+        </view>
+        <view class="trade-body">
+          <text class="trade-fund">{{item.fundName}} ({{item.fundCode}})</text>
+          <view class="trade-detail">
+            <text>金额: {{item.tradeAmount}}</text>
+            <text>份额: {{item.tradeShares}}</text>
+            <text>净值: {{item.tradeNav}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="empty-list" wx:if="{{trades.length === 0}}">
+        <text class="empty-text">暂无交易记录</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 绩效报告 -->
+  <view class="section" wx:if="{{account && activeTab === 'report' && report}}">
+    <view class="report-grid">
+      <view class="report-item">
+        <text class="report-label">总交易次数</text>
+        <text class="report-value">{{report.totalTrades}}</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">胜率</text>
+        <text class="report-value {{report.winRate >= 50 ? 'text-rise' : 'text-fall'}}">{{report.winRate}}%</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">盈利笔数</text>
+        <text class="report-value text-rise">{{report.winningTrades}}</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">亏损笔数</text>
+        <text class="report-value text-fall">{{report.losingTrades}}</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">最大回撤</text>
+        <text class="report-value text-fall">-{{report.maxDrawdown}}%</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">平均持仓天数</text>
+        <text class="report-value">{{report.avgHoldingDays}}天</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">参与基金数</text>
+        <text class="report-value">{{report.uniqueFunds}}</text>
+      </view>
+      <view class="report-item">
+        <text class="report-label">平均每笔盈亏</text>
+        <text class="report-value {{report.avgProfitPerTrade >= 0 ? 'text-rise' : 'text-fall'}}">¥{{report.avgProfitPerTrade}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 买入弹窗 -->
+  <view class="dialog-mask" wx:if="{{showBuyDialog}}" bindtap="closeBuyDialog">
+    <view class="dialog" catchtap="">
+      <view class="dialog-title">模拟买入</view>
+      <view class="form-item">
+        <text class="form-label">基金代码</text>
+        <input class="form-input" value="{{buyFundCode}}" bindinput="onBuyCodeInput" placeholder="请输入基金代码" />
+      </view>
+      <view class="form-item">
+        <text class="form-label">买入金额(元)</text>
+        <input class="form-input" type="number" value="{{buyAmount}}" bindinput="onBuyAmountInput" placeholder="请输入金额" />
+      </view>
+      <view class="dialog-footer">
+        <view class="dialog-btn cancel" bindtap="closeBuyDialog">取消</view>
+        <view class="dialog-btn confirm" bindtap="handleBuy">确认买入</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 卖出弹窗 -->
+  <view class="dialog-mask" wx:if="{{showSellDialog}}" bindtap="closeSellDialog">
+    <view class="dialog" catchtap="">
+      <view class="dialog-title">模拟卖出</view>
+      <view class="form-item">
+        <text class="form-label">基金</text>
+        <text class="form-value">{{sellFundName}} ({{sellFundCode}})</text>
+      </view>
+      <view class="form-item">
+        <text class="form-label">可卖份额</text>
+        <text class="form-value">{{sellMaxShares}}</text>
+      </view>
+      <view class="form-item">
+        <text class="form-label">卖出份额</text>
+        <input class="form-input" type="digit" value="{{sellShares}}" bindinput="onSellSharesInput" placeholder="请输入份额" />
+      </view>
+      <view class="dialog-footer">
+        <view class="dialog-btn cancel" bindtap="closeSellDialog">取消</view>
+        <view class="dialog-btn confirm" bindtap="handleSell">确认卖出</view>
+      </view>
+    </view>
+  </view>
+</view>

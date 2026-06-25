@@ -1,3 +1,17 @@
+<!--
+  Portfolio - 用户基金组合管理页面
+
+  主要功能：
+  - 组合列表管理（创建、编辑、删除基金组合）
+  - 组合内基金管理（添加/移除基金、调整权重）
+  - 组合收益分析（总收益、年化收益、最大回撤等）
+  - 基准对比（组合 vs 沪深300等基准指数）
+  - 持仓分布可视化（饼图展示各基金权重）
+  - 风险评估（组合波动率、夏普比率）
+
+  路由：/portfolio
+  权限：需要登录（requiresAuth: true）
+-->
 <template>
   <div class="page-container portfolio-page">
     <div class="page-header">
@@ -110,15 +124,21 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { Plus, Delete, MoreFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getPortfolios, createPortfolio, updatePortfolio, deletePortfolio } from '@/api/fund'
+import { getPortfolios, getPortfolioDetail, createPortfolio, updatePortfolio, deletePortfolio } from '@/api/fund'
 
 const router = useRouter()
+/** 组合列表加载状态 */
 const loading = ref(false)
+/** 表单提交状态 */
 const submitting = ref(false)
+/** 组合列表数据 */
 const portfolios = ref([])
+/** 是否显示创建/编辑对话框 */
 const showCreateDialog = ref(false)
+/** 当前编辑的组合（null 表示新建模式） */
 const editingPortfolio = ref(null)
 
+/** 创建/编辑表单数据 */
 const form = ref({
   name: '',
   description: '',
@@ -126,26 +146,48 @@ const form = ref({
   funds: [{ fundCode: '', fundName: '', weight: 50 }]
 })
 
+/**
+ * 计算表单中所有基金的权重合计
+ * @returns {number} 权重总和（百分比）
+ */
 const totalWeight = computed(() => {
   return form.value.funds.reduce((sum, f) => sum + (f.weight || 0), 0)
 })
 
+/**
+ * 格式化金额显示（带千分位和两位小数）
+ * @param {number|string} val - 金额值
+ * @returns {string} 格式化后的金额字符串，如 ¥1,234.56
+ */
 function formatAmount(val) {
   if (!val || val === 0) return '¥0'
   return '¥' + Number(val).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+/**
+ * 格式化收益率显示（带正负号和百分号）
+ * @param {number|string} val - 收益率值
+ * @returns {string} 格式化后的收益率，如 +12.34%
+ */
 function formatReturn(val) {
   if (!val || val === 0) return '0%'
   const prefix = val > 0 ? '+' : ''
   return prefix + Number(val).toFixed(2) + '%'
 }
 
+/**
+ * 根据收益率值返回对应的 CSS 类名
+ * @param {number|string} val - 收益率值
+ * @returns {string} 'return-positive' / 'return-negative' / ''
+ */
 function getReturnClass(val) {
   if (!val || val === 0) return ''
   return val > 0 ? 'return-positive' : 'return-negative'
 }
 
+/**
+ * 加载用户所有组合列表数据
+ */
 async function loadPortfolios() {
   loading.value = true
   try {
@@ -157,21 +199,34 @@ async function loadPortfolios() {
   }
 }
 
+/** 向表单添加一行基金配置 */
 function addFund() {
   form.value.funds.push({ fundCode: '', fundName: '', weight: 10 })
 }
 
+/**
+ * 从表单中移除指定索引的基金配置（至少保留一行）
+ * @param {number} index - 待移除行的索引
+ */
 function removeFund(index) {
   if (form.value.funds.length > 1) {
     form.value.funds.splice(index, 1)
   }
 }
 
+/**
+ * 根据基金代码查找基金名称（失焦时触发）
+ * @param {number} index - 基金配置行索引
+ */
 function lookupFund(index) {
   // TODO: 根据基金代码查找名称
 }
 
-function editPortfolio(portfolio) {
+/**
+ * 进入编辑模式，回填组合信息并请求组合详情填充基金列表
+ * @param {Object} portfolio - 待编辑的组合对象
+ */
+async function editPortfolio(portfolio) {
   editingPortfolio.value = portfolio
   form.value = {
     name: portfolio.name,
@@ -180,8 +235,28 @@ function editPortfolio(portfolio) {
     funds: [{ fundCode: '', fundName: '', weight: 50 }]
   }
   showCreateDialog.value = true
+
+  // Fetch detail and populate actual fund items
+  try {
+    const detail = await getPortfolioDetail(portfolio.id)
+    const items = detail.items || detail.funds || []
+    if (items.length > 0) {
+      form.value.funds = items.map(item => ({
+        fundCode: item.fundCode || '',
+        fundName: item.fundName || '',
+        weight: item.weight ?? 0
+      }))
+    }
+  } catch (e) {
+    // Keep the default empty row if fetch fails
+    console.error('Failed to load portfolio detail', e)
+  }
 }
 
+/**
+ * 提交创建或编辑组合表单
+ * 校验名称和权重合计后调用对应 API
+ */
 async function handleSubmit() {
   if (!form.value.name || totalWeight.value !== 100) return
   submitting.value = true
@@ -207,6 +282,10 @@ async function handleSubmit() {
   }
 }
 
+/**
+ * 删除指定组合（二次确认后执行）
+ * @param {number} id - 组合 ID
+ */
 async function handleDelete(id) {
   try {
     await ElMessageBox.confirm('确定要删除这个组合吗？', '确认删除', { type: 'warning' })
@@ -218,6 +297,10 @@ async function handleDelete(id) {
   }
 }
 
+/**
+ * 跳转到组合详情页
+ * @param {number} id - 组合 ID
+ */
 function goDetail(id) {
   router.push(`/portfolios/${id}`)
 }

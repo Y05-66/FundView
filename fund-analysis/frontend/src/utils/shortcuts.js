@@ -167,7 +167,7 @@ export function getShortcutHint(shortcut) {
     .replace('ctrl', isMac ? '⌘' : 'Ctrl')
     .replace('shift', isMac ? '⇧' : 'Shift')
     .replace('alt', isMac ? '⌥' : 'Alt')
-    .replace('+', ' ')
+    .replaceAll('+', ' ')
     .toUpperCase()
 }
 

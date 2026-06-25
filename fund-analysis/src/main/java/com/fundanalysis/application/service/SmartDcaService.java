@@ -315,6 +315,7 @@ public class SmartDcaService {
                     // 重置持仓
                     totalShares = BigDecimal.ZERO;
                     currentInvestment = BigDecimal.ZERO;
+                    maxNav = BigDecimal.ZERO;
                     lastMonth = currentMonth;
                     continue;
                 }

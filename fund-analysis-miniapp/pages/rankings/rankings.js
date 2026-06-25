@@ -1,3 +1,17 @@
+/**
+ * 基金排行榜页面
+ *
+ * 展示多维度基金排行榜，支持热门、收益率、费率、规模等多种排行类型，
+ * 可按基金类型筛选，支持下拉刷新和上拉加载更多分页。
+ *
+ * 主要功能：
+ * - 多维度排行切换（热门/近1周/近1月/近3月/近1年/规模/费率）
+ * - 基金类型筛选（股票型/混合型/债券型/货币型/QDII等）
+ * - 下拉刷新和上拉加载更多分页
+ * - 热门排行的市场状态检测（非交易时段提示）
+ * - 多周期涨幅同时展示
+ * - 跳转到每日龙虎榜和板块排行
+ */
 const { getRankings } = require('../../utils/api')
 const { formatReturn, getReturnClass, formatNetAsset, formatPercent, getFundTypeName } = require('../../utils/format')
 const { getDailyReturnStatus, getBeijingTime } = require('../../utils/tradingDay')
@@ -57,7 +71,23 @@ Page({
   },
 
   /**
+   * 下拉刷新回调
+   *
+   * 重置分页状态，清空当前列表，重新加载第一页数据。
+   * 加载完成后自动停止下拉刷新动画。
+   */
+  onPullDownRefresh() {
+    this.setData({ page: 1, hasMore: true, rankList: [] })
+    this.fetchRankings().finally(() => {
+      wx.stopPullDownRefresh()
+    })
+  },
+
+  /**
    * 检查热门排行的市场状态
+   *
+   * 根据当前北京时间判断是否处于交易时段，非交易时段热门排行
+   * 将显示提示信息而非空白数据。
    */
   checkHotMarketStatus() {
     const status = getDailyReturnStatus(getBeijingTime())
@@ -67,11 +97,20 @@ Page({
     })
   },
 
+  /**
+   * 获取排行榜数据
+   *
+   * 根据当前排行类型和筛选条件请求排行榜数据，格式化后渲染列表。
+   * 热门排行在非交易时段会清空列表并显示提示。
+   *
+   * @param {boolean} [append=false] - 是否追加模式（上拉加载更多时为 true）
+   * @returns {Promise} 请求 Promise，用于下拉刷新的 finally 回调
+   */
   fetchRankings(append = false) {
     // 热门排行需要检查市场状态
     if (this.data.rankType === 'hot' && !this.data.hotMarketAvailable) {
       this.setData({ rankList: [], loading: false })
-      return
+      return Promise.resolve()
     }
 
     const page = append ? this.data.page : 1
@@ -83,7 +122,7 @@ Page({
 
     const metric = METRIC_MAP[this.data.rankType]
 
-    getRankings(this.data.rankType, params).then(res => {
+    return getRankings(this.data.rankType, params).then(res => {
       const list = (res.records || []).map(item => ({
         ...item,
         fundTypeName: getFundTypeName(item.fundType),
@@ -114,6 +153,14 @@ Page({
     })
   },
 
+  /**
+   * 切换排行类型
+   *
+   * 点击排行类型标签时触发，重置分页并重新加载数据。
+   * 切换到热门排行时额外检查市场状态。
+   *
+   * @param {Object} e - 点击事件，e.currentTarget.dataset.type 为排行类型值
+   */
   switchRankType(e) {
     const type = e.currentTarget.dataset.type
     this.setData({ rankType: type, page: 1, hasMore: true })
@@ -124,11 +171,24 @@ Page({
     this.fetchRankings()
   },
 
+  /**
+   * 基金类型筛选变更
+   *
+   * 选择器值变更时触发，更新基金类型索引并重新加载排行榜。
+   *
+   * @param {Object} e - picker 变更事件，e.detail.value 为选中索引
+   */
   onFundTypeChange(e) {
     this.setData({ fundTypeIndex: parseInt(e.detail.value), page: 1, hasMore: true })
     this.fetchRankings()
   },
 
+  /**
+   * 上拉加载更多
+   *
+   * 触底时调用，页码加 1 并以追加模式请求下一页数据。
+   * 加载中或无更多数据时直接返回。
+   */
   loadMore() {
     if (this.data.loadingMore || !this.data.hasMore) return
     this.setData({ page: this.data.page + 1 })

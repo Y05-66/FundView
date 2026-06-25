@@ -66,21 +66,6 @@
       </view>
     </view>
 
-    <!-- 资产汇总 -->
-    <view class="summary-card" wx:if="{{fundList.length > 0}}">
-      <view class="summary-row">
-        <view class="summary-item">
-          <text class="summary-label">账户资产</text>
-          <text class="summary-value">¥{{totalCurrentValue}}</text>
-        </view>
-        <view class="summary-item">
-          <text class="summary-label">当日收益</text>
-          <text class="summary-value {{totalReturnClass}}">{{totalDailyReturn}} {{totalDailyReturnRate}}</text>
-        </view>
-      </view>
-      <view class="summary-date" wx:if="{{dailyReturnDate}}">{{dailyReturnDate}}</view>
-    </view>
-
     <!-- 自选列表标题 -->
     <view class="header flex-between">
       <text class="section-title">自选基金 ({{fundList.length}})</text>

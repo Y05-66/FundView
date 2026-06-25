@@ -1,14 +1,20 @@
 package com.fundanalysis.api.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
+import javax.crypto.SecretKey;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +30,9 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Value("${jwt.secret}")
+    private String jwtSecret;
 
     /**
      * WebSocket 会话集合
@@ -43,14 +52,35 @@ public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
     /**
      * WebSocket连接建立后的回调
      *
-     * <p>将新连接的会话添加到会话集合中，用于后续推送消息。</p>
+     * <p>从URL查询参数中解析JWT token进行身份验证。
+     * 如果token缺失或无效，关闭连接。</p>
      *
      * @param session WebSocket会话对象
      */
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        sessions.add(session);
-        log.info("DataUpdate WebSocket connected: {}", session.getId());
+        // JWT 验证：从 query param 中获取 token
+        String query = session.getUri() != null ? session.getUri().getQuery() : null;
+        if (query != null) {
+            for (String param : query.split("&")) {
+                if (param.startsWith("token=")) {
+                    String token = param.substring(6);
+                    Long userId = parseUserId(token);
+                    if (userId != null && userId > 0) {
+                        sessions.add(session);
+                        log.info("DataUpdate WebSocket connected: sessionId={}, userId={}", session.getId(), userId);
+                        return;
+                    }
+                }
+            }
+        }
+        // No valid token — reject the connection
+        log.warn("DataUpdate WebSocket 连接被拒绝：缺少有效的JWT token, sessionId={}", session.getId());
+        try {
+            session.close(org.springframework.web.socket.CloseStatus.NOT_ACCEPTABLE);
+        } catch (IOException e) {
+            log.warn("关闭未认证WebSocket连接失败: {}", e.getMessage());
+        }
     }
 
     /**
@@ -158,5 +188,27 @@ public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
      */
     public int getConnectedCount() {
         return sessions.size();
+    }
+
+    /**
+     * 解析JWT token中的用户ID
+     *
+     * @param token JWT token字符串
+     * @return 用户ID，解析失败返回null
+     */
+    private Long parseUserId(String token) {
+        try {
+            SecretKey key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
+            Claims claims = Jwts.parser()
+                    .verifyWith(key)
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            String subject = claims.getSubject();
+            return subject != null ? Long.parseLong(subject) : null;
+        } catch (Exception e) {
+            log.warn("JWT 解析失败: {}", e.getMessage());
+            return null;
+        }
     }
 }

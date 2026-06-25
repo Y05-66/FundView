@@ -77,6 +77,9 @@ export function isTradingDay(date) {
   }
 
   // 普通工作日判断
+  if (year > 2026) {
+    console.warn(`[tradingDay] No holiday data for ${year}, using basic weekday check`)
+  }
   return dayOfWeek >= 1 && dayOfWeek <= 5
 }
 

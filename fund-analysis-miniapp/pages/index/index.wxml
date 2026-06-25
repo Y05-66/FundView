@@ -13,8 +13,8 @@
         <input class="search-input" placeholder="输入基金代码或名称搜索" value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="handleSearch" bindfocus="onSearchFocus" bindblur="onSearchBlur" />
 
         <!-- 搜索建议下拉列表 -->
-        <!-- 显示条件：showSuggestions=true 且有建议数据或搜索历史 -->
-        <view class="suggestions-dropdown" wx:if="{{showSuggestions && (suggestions.length > 0 || searchHistory.length > 0)}}">
+        <!-- 显示条件：showSuggestions=true 且有建议数据、搜索历史或无结果提示 -->
+        <view class="suggestions-dropdown" wx:if="{{showSuggestions && (suggestions.length > 0 || searchHistory.length > 0 || noResults)}}">
           <!-- 搜索历史（无输入时显示） -->
           <view wx:if="{{!searchKeyword && searchHistory.length > 0}}" class="search-history">
             <view class="history-header">
@@ -43,6 +43,10 @@
                 <text class="suggestion-type">{{item.fundTypeName}}</text>
               </view>
             </view>
+          </view>
+          <!-- 搜索无结果提示 -->
+          <view wx:if="{{noResults && searchKeyword}}" class="no-results">
+            <text class="no-results-text">未找到 "{{searchKeyword}}" 相关基金</text>
           </view>
         </view>
       </view>

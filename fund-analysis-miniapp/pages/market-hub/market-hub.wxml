@@ -1,0 +1,36 @@
+<view class="page theme-{{theme}}">
+  <!-- 市场指数概览 -->
+  <view class="indices-section">
+    <view class="section-header">
+      <text class="section-title">市场指数</text>
+      <text class="refresh-tag">实时</text>
+    </view>
+    <view class="indices-grid" wx:if="{{indices.length > 0}}">
+      <view class="index-item" wx:for="{{indices}}" wx:key="name">
+        <text class="index-name">{{item.name}}</text>
+        <text class="index-price {{item.isUp ? 'text-rise' : 'text-fall'}}">{{item.price}}</text>
+        <text class="index-change {{item.isUp ? 'text-rise' : 'text-fall'}}">{{item.isUp ? '+' : ''}}{{item.changePct}}%</text>
+      </view>
+    </view>
+    <view wx:else class="indices-loading">
+      <loading text="加载中..." />
+    </view>
+  </view>
+
+  <!-- 功能入口 -->
+  <view class="features-section">
+    <view class="section-header">
+      <text class="section-title">行情功能</text>
+    </view>
+    <view class="features-grid">
+      <view class="feature-card" wx:for="{{features}}" wx:key="id" bindtap="goFeature" data-url="{{item.url}}">
+        <text class="feature-icon">{{item.icon}}</text>
+        <view class="feature-info">
+          <text class="feature-name">{{item.name}}</text>
+          <text class="feature-desc">{{item.desc}}</text>
+        </view>
+        <text class="feature-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>

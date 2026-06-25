@@ -3,6 +3,7 @@ package com.fundanalysis.config;
 import com.fundanalysis.api.web.AiWebSocketHandler;
 import com.fundanalysis.api.web.DataUpdateWebSocketHandler;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
@@ -33,6 +34,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
     /** 数据更新通知 WebSocket 处理器 */
     private final DataUpdateWebSocketHandler dataUpdateWebSocketHandler;
 
+    @Value("${cors.allowed-origins:http://localhost:3000}")
+    private String allowedOrigins;
+
     /**
      * 注册 WebSocket 处理器
      *
@@ -42,10 +46,12 @@ public class WebSocketConfig implements WebSocketConfigurer {
      */
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
+        String[] origins = allowedOrigins.split(",");
+
         registry.addHandler(aiWebSocketHandler, "/ws/ai/chat")
-                .setAllowedOrigins("*");
+                .setAllowedOriginPatterns(origins);
 
         registry.addHandler(dataUpdateWebSocketHandler, "/ws/data-update")
-                .setAllowedOrigins("*");
+                .setAllowedOriginPatterns(origins);
     }
 }

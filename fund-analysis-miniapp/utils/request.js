@@ -1,5 +1,7 @@
 const app = getApp()
 
+let isHandling401 = false
+
 /**
  * 小程序 HTTP 请求模块
  *
@@ -31,6 +33,7 @@ const CACHE_TTL = {
   sparkline: 60000,     // 1分钟
   rankings: 5000,       // 5秒
   sectors: 5000,        // 5秒
+  sectorRotation: 600000, // 10分钟（后端缓存10分钟）
   analysis: 120000,     // 2分钟
   default: 5000         // 5秒
 }
@@ -48,16 +51,29 @@ function getCacheType(url) {
   if (url.includes('/funds') && !url.includes('/funds/')) return 'fundList'
   if (url.includes('/rankings')) return 'rankings'
   if (url.includes('/sectors')) return 'sectors'
+  if (url.includes('/sector-rotation') || url.includes('/sector-flow') || url.includes('/sector-heatmap')) return 'sectorRotation'
   if (url.includes('/analysis')) return 'analysis'
   return 'default'
 }
 
+/**
+ * 生成缓存 key，URL + 排序后的查询参数拼接
+ * @param {string} url - API 路径
+ * @param {object} [params] - 查询参数对象
+ * @returns {string} 带前缀的完整缓存 key
+ */
 function getCacheKey(url, params) {
   if (!params) return CACHE_PREFIX + url
   const sorted = Object.keys(params).sort().filter(k => params[k] != null).map(k => k + '=' + params[k]).join('&')
   return CACHE_PREFIX + url + (sorted ? '?' + sorted : '')
 }
 
+/**
+ * 读取缓存，超过 TTL 自动失效
+ * @param {string} url - API 路径
+ * @param {object} [params] - 查询参数
+ * @returns {*} 缓存的数据，不存在或已过期返回 null
+ */
 function getCache(url, params) {
   const type = getCacheType(url)
   const ttl = CACHE_TTL[type] || CACHE_TTL.default
@@ -76,6 +92,12 @@ function getCache(url, params) {
   }
 }
 
+/**
+ * 写入缓存，存储空间满时自动清理过期缓存后重试
+ * @param {string} url - API 路径
+ * @param {object} [params] - 查询参数
+ * @param {*} data - 要缓存的数据
+ */
 function setCache(url, params, data) {
   const key = getCacheKey(url, params)
   try {
@@ -89,6 +111,9 @@ function setCache(url, params, data) {
   }
 }
 
+/**
+ * 清理所有已过期的 API 缓存（超过 60 秒的缓存条目）
+ */
 function clearExpiredCache() {
   try {
     const res = wx.getStorageInfoSync()
@@ -106,6 +131,26 @@ function clearExpiredCache() {
   } catch (e) {}
 }
 
+/**
+ * 清除所有 API 缓存（用于 401 登录过期时清除过期数据）
+ */
+function clearAllCache() {
+  try {
+    const res = wx.getStorageInfoSync()
+    res.keys.forEach(key => {
+      if (key.startsWith(CACHE_PREFIX)) {
+        wx.removeStorageSync(key)
+      }
+    })
+  } catch (e) {}
+}
+
+/**
+ * 拼接 URL 查询参数，自动过滤 undefined/null/空字符串值
+ * @param {string} url - 基础 URL
+ * @param {object} [params] - 查询参数对象
+ * @returns {string} 完整 URL
+ */
 function buildUrl(url, params) {
   if (!params) return url
   const parts = Object.keys(params)
@@ -115,6 +160,22 @@ function buildUrl(url, params) {
   return url + (url.includes('?') ? '&' : '?') + parts.join('&')
 }
 
+/**
+ * 发送 HTTP 请求（核心方法）
+ *
+ * 自动处理：Token 注入、缓存读写、401 登录态过期处理（防抖 3 秒）、
+ * ngrok 跳过浏览器确认页、统一错误提示。
+ *
+ * @param {object} options - 请求配置
+ * @param {string} options.url - API 路径（不含 baseUrl）
+ * @param {string} [options.method='GET'] - HTTP 方法
+ * @param {*} [options.data] - 请求体（POST/PUT）
+ * @param {object} [options.params] - 查询参数
+ * @param {object} [options.header] - 自定义请求头
+ * @param {boolean} [options.useCache=true] - 是否使用缓存（仅 GET）
+ * @param {number} [options.timeout=30000] - 超时时间（毫秒）
+ * @returns {Promise<*>} 解析为 ApiResponse.data
+ */
 function request(options) {
   const { url, method = 'GET', data, params, header = {}, useCache = true } = options
 
@@ -146,7 +207,8 @@ function request(options) {
       method,
       data,
       header,
-      timeout: 30000,
+      // 支持自定义超时（如基金诊断接口需要更长超时）
+      timeout: options.timeout || 30000,
       success(res) {
         if (res.statusCode === 200) {
           const body = res.data
@@ -161,13 +223,19 @@ function request(options) {
             reject(new Error(body.message || '请求失败'))
           }
         } else if (res.statusCode === 401) {
-          // 游客模式：不跳转登录页，只提示需要登录
-          wx.removeStorageSync('token')
-          wx.removeStorageSync('userInfo')
-          app.globalData.token = ''
-          app.globalData.userInfo = null
-          wx.showToast({ title: '请登录后操作', icon: 'none' })
-          reject(new Error('未登录或登录已过期'))
+          // 游客模式：不跳转登录页，只提示需要登录（防抖：3秒内只弹一次）
+          if (!isHandling401) {
+            isHandling401 = true
+            wx.removeStorageSync('token')
+            wx.removeStorageSync('userInfo')
+            app.globalData.token = ''
+            app.globalData.userInfo = null
+            // 清除所有 API 缓存，避免登录过期后仍显示旧数据
+            clearAllCache()
+            wx.showToast({ title: '请登录后操作', icon: 'none' })
+            setTimeout(() => { isHandling401 = false }, 3000)
+          }
+          reject(new Error('未授权'))
         } else {
           const msg = res.data && res.data.message ? res.data.message : '服务器错误'
           wx.showToast({ title: msg, icon: 'none' })
@@ -182,18 +250,44 @@ function request(options) {
   })
 }
 
-function get(url, params, useCache = true) {
-  return request({ url, method: 'GET', params, useCache })
+/**
+ * GET 请求
+ * @param {string} url - API 路径
+ * @param {object} params - 查询参数
+ * @param {boolean} useCache - 是否使用缓存
+ * @param {object} options - 额外选项（如 { timeout: 60000 }）
+ */
+function get(url, params, useCache = true, options = {}) {
+  return request({ url, method: 'GET', params, useCache, ...options })
 }
 
+/**
+ * POST 请求（不使用缓存）
+ * @param {string} url - API 路径
+ * @param {*} data - 请求体
+ * @returns {Promise<*>} 解析为响应数据
+ */
 function post(url, data) {
   return request({ url, method: 'POST', data, useCache: false })
 }
 
+/**
+ * PUT 请求（不使用缓存）
+ * @param {string} url - API 路径
+ * @param {*} data - 请求体
+ * @param {object} [params] - 查询参数
+ * @returns {Promise<*>} 解析为响应数据
+ */
 function put(url, data, params) {
   return request({ url, method: 'PUT', data, params, useCache: false })
 }
 
+/**
+ * DELETE 请求（不使用缓存）
+ * @param {string} url - API 路径
+ * @param {object} [params] - 查询参数
+ * @returns {Promise<*>} 解析为响应数据
+ */
 function del(url, params) {
   return request({ url, method: 'DELETE', params, useCache: false })
 }
@@ -209,4 +303,4 @@ function removeCache(url, params) {
   try { wx.removeStorageSync(key) } catch (e) {}
 }
 
-module.exports = { request, get, post, put, del, clearExpiredCache, removeCache }
+module.exports = { request, get, post, put, del, clearExpiredCache, clearAllCache, removeCache }

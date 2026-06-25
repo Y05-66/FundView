@@ -92,13 +92,27 @@ public class RedisCacheService {
 
     /**
      * 批量删除缓存（按前缀匹配）
+     * 使用 SCAN 命令替代 KEYS，避免阻塞 Redis
      */
     public void deleteByPrefix(String prefix) {
         try {
-            java.util.Set<String> keys = redisTemplate.keys(KEY_PREFIX + prefix + "*");
-            if (keys != null && !keys.isEmpty()) {
+            String pattern = KEY_PREFIX + prefix + "*";
+            java.util.Set<String> keys = new java.util.HashSet<>();
+
+            // 使用 SCAN 命令遍历匹配的键
+            org.springframework.data.redis.core.ScanOptions options =
+                    org.springframework.data.redis.core.ScanOptions.scanOptions().match(pattern).count(100).build();
+
+            try (org.springframework.data.redis.core.Cursor<String> cursor =
+                         redisTemplate.scan(options)) {
+                while (cursor.hasNext()) {
+                    keys.add(cursor.next());
+                }
+            }
+
+            if (!keys.isEmpty()) {
                 redisTemplate.delete(keys);
-                log.debug("删除缓存: {}{}*", KEY_PREFIX, prefix);
+                log.debug("删除缓存: {}{}*, 共{}个键", KEY_PREFIX, prefix, keys.size());
             }
         } catch (Exception e) {
             log.warn("批量删除缓存失败: {}", e.getMessage());
@@ -113,11 +127,20 @@ public class RedisCacheService {
     }
 
     /**
-     * 获取所有 Redis 键（包括非项目键）
+     * 获取所有 Redis 键（使用 SCAN 替代 KEYS，避免阻塞）
      */
     public java.util.Set<String> getAllKeys() {
         try {
-            return redisTemplate.keys("*");
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            org.springframework.data.redis.core.ScanOptions options =
+                    org.springframework.data.redis.core.ScanOptions.scanOptions().match("*").count(100).build();
+            try (org.springframework.data.redis.core.Cursor<String> cursor =
+                         redisTemplate.scan(options)) {
+                while (cursor.hasNext()) {
+                    keys.add(cursor.next());
+                }
+            }
+            return keys;
         } catch (Exception e) {
             log.warn("获取所有 Redis 键失败: {}", e.getMessage());
             return java.util.Set.of();

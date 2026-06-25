@@ -33,6 +33,28 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * 基金排行控制器
+ *
+ * <p>提供基金排行的 REST 查询接口，支持多种排行维度和筛选条件。</p>
+ *
+ * <p>主要职责：</p>
+ * <ul>
+ *   <li>日涨幅排行：优先从东方财富 API 获取，支持 A 股和 QDII/海外基金混合排行</li>
+ *   <li>周期收益排行：近 1 周/1 月/3 月/6 月/1 年收益排行</li>
+ *   <li>规模/费率排行：按净资产规模或管理费率排序（本地数据库）</li>
+ *   <li>基金类型筛选：支持按股票型、混合型、债券型等类型过滤</li>
+ * </ul>
+ *
+ * <p>数据来源策略：日涨幅和周期收益排行优先从东方财富 API 拉取全量数据，
+ * 失败时回退到本地数据库。规模和费率排行仅支持本地数据库查询。</p>
+ *
+ * <p>缓存策略：排行数据使用 Redis 缓存，交易时段 2 分钟过期，非交易时段 10 分钟过期。
+ * 启动时自动预热常用排行缓存。</p>
+ *
+ * @see TiantianFundDataSourceAdapter 天天基金数据源适配器
+ * @see FundMarketRegionService 基金市场区域分析服务
+ */
 @Slf4j
 @Tag(name = "基金排行", description = "基金排行接口")
 @RestController
@@ -40,11 +62,22 @@ import java.util.concurrent.atomic.AtomicInteger;
 @RequiredArgsConstructor
 public class RankingController {
 
+    /** 基金信息 Mapper */
     private final FundInfoMapper fundInfoMapper;
+
+    /** 基金净值 Mapper */
     private final FundNavMapper fundNavMapper;
+
+    /** 天天基金数据源适配器，用于从东方财富 API 获取排行数据 */
     private final TiantianFundDataSourceAdapter dataSource;
+
+    /** 交易日工具类，用于计算上一个交易日等 */
     private final TradingDayUtil tradingDayUtil;
+
+    /** 基金市场区域分析服务，用于判断基金是否为美股/欧洲基金 */
     private final FundMarketRegionService fundMarketRegionService;
+
+    /** Redis 缓存服务 */
     private final RedisCacheService redisCacheService;
 
     /** 从东方财富 API 拉取的最大记录数（用于内存分页） */
@@ -53,7 +86,11 @@ public class RankingController {
     /** 缓存有效期：2分钟（交易时段需要更实时的数据） */
     private static final long CACHE_TTL_MINUTES = 2;
 
-    /** 启动时预热排行缓存 */
+    /**
+     * 启动时预热排行缓存
+     *
+     * <p>异步预取常用排行类型（日涨幅、近 1 周/1 月/1 年），减少首次请求延迟。</p>
+     */
     @jakarta.annotation.PostConstruct
     public void warmupCache() {
         java.util.concurrent.CompletableFuture.runAsync(() -> {
@@ -71,6 +108,24 @@ public class RankingController {
         });
     }
 
+    /**
+     * 获取基金排行
+     *
+     * <p>根据排行类型返回对应的排行数据。支持以下排行类型：</p>
+     * <ul>
+     *   <li>hot — 日涨幅排行（优先从东方财富 API 获取，支持 A 股 + QDII 混合排行）</li>
+     *   <li>return1w/return1m/return3m/return6m/return1y — 周期收益排行</li>
+     *   <li>scale — 规模排行（按净资产降序）</li>
+     *   <li>fee — 费率排行（按管理费率升序）</li>
+     * </ul>
+     *
+     * @param type      排行类型
+     * @param fundType  基金类型筛选（可选）
+     * @param sortOrder 排序方向：desc（涨）/asc（跌）
+     * @param page      页码，从 1 开始
+     * @param size      每页大小
+     * @return 分页的排行数据
+     */
     @Operation(summary = "基金排行", description = "按类型获取基金排行（日涨幅和周期收益优先从东方财富 API 获取全量数据）")
     @GetMapping("/{type}")
     public ApiResponse<PageResult<RankingDto>> getRanking(
@@ -153,42 +208,46 @@ public class RankingController {
 
         try {
             LocalDate today = LocalDate.now();
-            LocalDate rankingDate;
+            LocalDate rankingDate = today;
             long totalCount;
 
-            // 确定排行日期
-            QueryWrapper<FundNavEntity> todayCheckWrapper = new QueryWrapper<>();
-            todayCheckWrapper.eq("nav_date", today).eq("is_estimate", 0).isNotNull("daily_return");
-            if (fundType != null) {
-                todayCheckWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
-            }
-            long todayCount = fundNavMapper.selectCount(todayCheckWrapper);
-
-            if (todayCount > 0) {
-                rankingDate = today;
-            } else {
-                rankingDate = tradingDayUtil.getPreviousTradingDay(today);
-            }
-
-            // 使用数据库排序和分页（避免加载全部数据到内存）
-            int offset = (page - 1) * size;
-            String orderClause = "asc".equalsIgnoreCase(sortOrder) ? "daily_return ASC" : "daily_return DESC";
-
-            // 查询总数
+            // 查询今日有数据的基金总数（包括实际涨幅和估值）
             QueryWrapper<FundNavEntity> countWrapper = new QueryWrapper<>();
-            countWrapper.eq("nav_date", rankingDate).eq("is_estimate", 0).isNotNull("daily_return");
+            countWrapper.eq("nav_date", today).isNotNull("daily_return");
             if (fundType != null) {
                 countWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
             }
             totalCount = fundNavMapper.selectCount(countWrapper);
 
-            // 查询当前页数据（数据库排序+分页）
+            // 如果今日没有数据，使用上一个交易日
+            if (totalCount == 0) {
+                rankingDate = tradingDayUtil.getPreviousTradingDay(today);
+                countWrapper = new QueryWrapper<>();
+                countWrapper.eq("nav_date", rankingDate).eq("is_estimate", 0).isNotNull("daily_return");
+                if (fundType != null) {
+                    countWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+                }
+                totalCount = fundNavMapper.selectCount(countWrapper);
+            }
+
+            // 使用数据库排序和分页（避免加载全部数据到内存）
+            int offset = (page - 1) * size;
+
+            // 1. 查询今日有实际涨幅的 A 股基金（非 QDII）
             QueryWrapper<FundNavEntity> pageWrapper = new QueryWrapper<>();
-            pageWrapper.eq("nav_date", rankingDate).eq("is_estimate", 0).isNotNull("daily_return");
+            pageWrapper.eq("nav_date", today)
+                    .eq("is_estimate", 0)
+                    .isNotNull("daily_return");
+
+            // 如果指定了基金类型，只查询该类型
             if (fundType != null) {
                 pageWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = " + fundType.intValue());
+            } else {
+                // 默认不包含 QDII 基金（QDII 基金单独处理）
+                pageWrapper.inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type != 7");
             }
-            pageWrapper.orderByDesc("daily_return".equals(orderClause) ? null : "daily_return");
+
+            // 按涨幅排序
             if ("asc".equalsIgnoreCase(sortOrder)) {
                 pageWrapper.orderByAsc("daily_return");
             } else {
@@ -197,6 +256,102 @@ public class RankingController {
             pageWrapper.last("LIMIT " + size + " OFFSET " + offset);
 
             List<FundNavEntity> paged = fundNavMapper.selectList(pageWrapper);
+
+            // 2. 补充 QDII/海外基金的实际涨幅（每只基金只取最新的一条记录）
+            // QDII 基金识别：fund_type=7、market_region=US/HK/EU、或名称包含 QDII/全球/海外 等关键词
+            if (fundType == null || fundType == 7) {
+                int remaining = size - paged.size();
+                if (remaining > 0) {
+                    List<String> existingCodes = paged.stream()
+                            .map(FundNavEntity::getFundCode)
+                            .toList();
+
+                    // 获取 QDII/海外基金列表
+                    String qdiiSubQuery = "SELECT fund_code FROM fund_info WHERE (fund_type = 7 "
+                            + "OR market_region IN ('US', 'HK', 'EU') "
+                            + "OR fund_name LIKE '%QDII%' "
+                            + "OR fund_name LIKE '%全球%' "
+                            + "OR fund_name LIKE '%海外%' "
+                            + "OR fund_name LIKE '%纳斯达克%' "
+                            + "OR fund_name LIKE '%标普%')";
+
+                    // 获取每只 QDII 基金的最新实际涨幅日期
+                    List<Map<String, Object>> latestDates = fundNavMapper.selectMaps(
+                            new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<FundNavEntity>()
+                                    .inSql("fund_code", qdiiSubQuery)
+                                    .ge("nav_date", today.minusDays(7))
+                                    .eq("is_estimate", 0)
+                                    .isNotNull("daily_return")
+                                    .select("fund_code", "MAX(nav_date) as max_date")
+                                    .groupBy("fund_code"));
+
+                    // 批量获取这些记录
+                    List<FundNavEntity> qdiiFunds = new ArrayList<>();
+                    for (Map<String, Object> row : latestDates) {
+                        String code = (String) row.get("fund_code");
+                        if (existingCodes.contains(code)) continue;
+
+                        Object maxDate = row.get("max_date");
+                        LocalDate navDate = null;
+                        if (maxDate instanceof java.sql.Date) {
+                            navDate = ((java.sql.Date) maxDate).toLocalDate();
+                        } else if (maxDate instanceof LocalDate) {
+                            navDate = (LocalDate) maxDate;
+                        }
+                        if (navDate == null) continue;
+
+                        FundNavEntity nav = fundNavMapper.selectOne(
+                                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<FundNavEntity>()
+                                        .eq("fund_code", code)
+                                        .eq("nav_date", navDate)
+                                        .last("LIMIT 1"));
+                        if (nav != null && nav.getDailyReturn() != null) {
+                            qdiiFunds.add(nav);
+                        }
+                    }
+
+                    // 按涨幅排序（null-safe）
+                    if ("asc".equalsIgnoreCase(sortOrder)) {
+                        qdiiFunds.sort((a, b) -> {
+                            BigDecimal da = a.getDailyReturn();
+                            BigDecimal db = b.getDailyReturn();
+                            if (da == null && db == null) return 0;
+                            if (da == null) return 1;
+                            if (db == null) return -1;
+                            return da.compareTo(db);
+                        });
+                    } else {
+                        qdiiFunds.sort((a, b) -> {
+                            BigDecimal da = a.getDailyReturn();
+                            BigDecimal db = b.getDailyReturn();
+                            if (da == null && db == null) return 0;
+                            if (da == null) return 1;
+                            if (db == null) return -1;
+                            return db.compareTo(da);
+                        });
+                    }
+
+                    // 只取需要的数量
+                    if (qdiiFunds.size() > remaining) {
+                        qdiiFunds = qdiiFunds.subList(0, remaining);
+                    }
+
+                    paged.addAll(qdiiFunds);
+                }
+            }
+
+            // 3. 按涨幅重新排序（混合 A 股和 QDII 基金，null-safe）
+            paged.sort((a, b) -> {
+                BigDecimal da = a.getDailyReturn();
+                BigDecimal db = b.getDailyReturn();
+                int returnCmp;
+                if (da == null && db == null) returnCmp = 0;
+                else if (da == null) returnCmp = 1;
+                else if (db == null) returnCmp = -1;
+                else returnCmp = db.compareTo(da);
+                return "asc".equalsIgnoreCase(sortOrder) ? -returnCmp : returnCmp;
+            });
+
             log.info("今日排行：日期={}, 第{}页, 每页{}条, 共{}条", rankingDate, page, size, totalCount);
 
             // 批量查询基金信息
@@ -216,9 +371,10 @@ public class RankingController {
                 FundInfoEntity info = infoMap.get(nav.getFundCode());
                 String dataDateStr = nav.getNavDate() != null ? nav.getNavDate().toString() : rankingDate.toString();
 
+                // QDII 基金的净值日期可能滞后，显示净值日期标签
                 String navDateLabel = null;
-                if (nav.getNavDate() != null && !nav.getNavDate().equals(rankingDate)
-                        && isUsEuFund(nav.getFundCode())) {
+                if (nav.getNavDate() != null && !nav.getNavDate().equals(today)) {
+                    // 所有净值日期与今日不同的基金都显示日期标签
                     navDateLabel = String.format("%02d/%02d", nav.getNavDate().getMonthValue(), nav.getNavDate().getDayOfMonth());
                 }
 
@@ -230,6 +386,7 @@ public class RankingController {
                         .metricValue(nav.getDailyReturn())
                         .metricName("日涨幅(%)")
                         .dataDate(dataDateStr)
+                        .isEstimate(nav.getIsEstimate() != null && nav.getIsEstimate() == 1)
                         .navDateLabel(navDateLabel)
                         .build());
             }
@@ -327,11 +484,25 @@ public class RankingController {
             return emptyPage(page, size);
         }
 
-        // 按涨幅排序
+        // 按涨幅排序（null-safe）
         if ("asc".equalsIgnoreCase(sortOrder)) {
-            navList.sort((a, b) -> a.getDailyReturn().compareTo(b.getDailyReturn()));
+            navList.sort((a, b) -> {
+                BigDecimal da = a.getDailyReturn();
+                BigDecimal db = b.getDailyReturn();
+                if (da == null && db == null) return 0;
+                if (da == null) return 1;
+                if (db == null) return -1;
+                return da.compareTo(db);
+            });
         } else {
-            navList.sort((a, b) -> b.getDailyReturn().compareTo(a.getDailyReturn()));
+            navList.sort((a, b) -> {
+                BigDecimal da = a.getDailyReturn();
+                BigDecimal db = b.getDailyReturn();
+                if (da == null && db == null) return 0;
+                if (da == null) return 1;
+                if (db == null) return -1;
+                return db.compareTo(da);
+            });
         }
 
         // 分页
@@ -573,7 +744,7 @@ public class RankingController {
                 if (tagsJson != null && !tagsJson.isBlank()) {
                     try {
                         dto.setTags(mapper.readValue(tagsJson, new com.fasterxml.jackson.core.type.TypeReference<>() {}));
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) { log.debug("解析标签JSON失败: {}", e.getMessage()); }
                 }
             }
         } catch (Exception e) {

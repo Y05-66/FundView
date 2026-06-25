@@ -27,49 +27,37 @@
           router
           class="nav-menu"
         >
-          <el-menu-item index="/watchlist">
-            <el-icon><Star /></el-icon>
-            <span>自选</span>
-          </el-menu-item>
-          <el-menu-item index="/funds">
-            <el-icon><DataLine /></el-icon>
-            <span>基金</span>
-          </el-menu-item>
-          <el-menu-item index="/rankings/hot">
-            <el-icon><Histogram /></el-icon>
-            <span>排行</span>
-          </el-menu-item>
-          <el-menu-item index="/daily-leaderboard">
-            <el-icon><TrendCharts /></el-icon>
-            <span>涨幅榜</span>
-          </el-menu-item>
-          <el-menu-item index="/sector-rankings">
-            <el-icon><PieChart /></el-icon>
-            <span>板块</span>
-          </el-menu-item>
-          <el-menu-item index="/screener">
-            <el-icon><Filter /></el-icon>
-            <span>筛选</span>
-          </el-menu-item>
-          <el-menu-item index="/thermometer">
-            <el-icon><Odometer /></el-icon>
-            <span>温度</span>
-          </el-menu-item>
-          <el-menu-item index="/commodities">
-            <el-icon><Goods /></el-icon>
-            <span>大宗</span>
-          </el-menu-item>
+          <el-menu-item index="/watchlist">自选</el-menu-item>
+          <el-menu-item index="/funds">基金</el-menu-item>
+          <el-menu-item index="/rankings/hot">排行</el-menu-item>
+          <el-menu-item index="/daily-leaderboard">涨幅榜</el-menu-item>
+          <el-menu-item index="/sector-rankings">板块</el-menu-item>
+          <el-menu-item index="/screener">筛选</el-menu-item>
+          <el-menu-item index="/thermometer">温度</el-menu-item>
+          <el-menu-item index="/commodities">大宗</el-menu-item>
+          <el-menu-item index="/sector-rotation">轮动</el-menu-item>
+          <el-menu-item index="/simulation">模拟</el-menu-item>
         </el-menu>
         <div class="header-right">
+          <el-tooltip content="搜索 (Ctrl+K)" placement="bottom">
+            <el-button size="small" circle class="shortcut-help-btn" @click="globalSearchRef?.open()" aria-label="搜索">
+              <el-icon><Search /></el-icon>
+            </el-button>
+          </el-tooltip>
+          <el-tooltip content="快捷键帮助" placement="bottom">
+            <el-button size="small" circle class="shortcut-help-btn" @click="showShortcutHelp = true" aria-label="快捷键帮助">
+              <span style="font-size:14px;font-weight:600">?</span>
+            </el-button>
+          </el-tooltip>
           <NotificationCenter />
-          <el-popover placement="bottom-end" :width="280" trigger="click">
+          <el-popover placement="bottom-end" :width="340" trigger="click">
             <template #reference>
-              <el-button size="small" circle class="bg-switch-btn">
+              <el-button size="small" circle class="bg-switch-btn" aria-label="切换背景主题">
                 <el-icon><Brush /></el-icon>
               </el-button>
             </template>
             <div class="bg-panel">
-              <div class="bg-panel-title">背景主题</div>
+              <div class="bg-panel-title">主题风格</div>
               <div class="bg-grid">
                 <div
                   v-for="theme in themes"
@@ -78,8 +66,13 @@
                   :class="{ active: bgStore.currentTheme === theme.id }"
                   @click="bgStore.setTheme(theme.id)"
                 >
-                  <div class="bg-preview" :style="theme.style"></div>
-                  <span class="bg-name">{{ theme.name }}</span>
+                  <div class="bg-preview" :style="theme.style">
+                    <div class="bg-preview-accent" :style="{ background: theme.cssVars['--accent-gradient'] }"></div>
+                  </div>
+                  <div class="bg-info">
+                    <span class="bg-name">{{ theme.name }}</span>
+                    <span class="bg-desc">{{ theme.desc }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -113,7 +106,7 @@
     <!-- Main Content -->
     <el-main class="main-content">
       <router-view v-slot="{ Component }">
-        <transition name="fade" mode="out-in">
+        <transition name="slide-fade" mode="out-in">
           <component :is="Component" />
         </transition>
       </router-view>
@@ -122,51 +115,86 @@
     <!-- AI 小精灵 -->
     <AiAssistant />
 
+    <!-- 回到顶部 -->
+    <transition name="fade">
+      <div v-show="showBackTop" class="back-to-top" @click="scrollToTop" title="回到顶部">
+        <el-icon :size="20"><Top /></el-icon>
+      </div>
+    </transition>
+
+    <!-- 快捷键帮助弹窗 -->
+    <el-dialog v-model="showShortcutHelp" title="快捷键" width="360px" :append-to-body="true">
+      <div class="shortcut-list">
+        <div class="shortcut-item" v-for="s in SHORTCUT_HELP" :key="s.shortcut">
+          <span class="shortcut-desc">{{ s.description }}</span>
+          <kbd class="shortcut-key">{{ getShortcutHint(s.shortcut) }}</kbd>
+        </div>
+      </div>
+    </el-dialog>
+
     <!-- 移动端底部导航 -->
     <div class="mobile-nav">
-      <div class="mobile-nav-item" :class="{ active: activeMenu === '/watchlist' }" @click="router.push('/watchlist')">
+      <div class="mobile-nav-item" :class="{ active: isMobileActive('/watchlist') }" @click="router.push('/watchlist')">
         <el-icon><Star /></el-icon>
         <span>自选</span>
       </div>
-      <div class="mobile-nav-item" :class="{ active: activeMenu === '/funds' }" @click="router.push('/funds')">
+      <div class="mobile-nav-item" :class="{ active: isMobileActive('/market-hub') || isMobileActive('/funds') || isMobileActive('/rankings') || isMobileActive('/daily-leaderboard') || isMobileActive('/sector-rankings') || isMobileActive('/screener') || isMobileActive('/thermometer') || isMobileActive('/commodities') || isMobileActive('/sector-rotation') }" @click="router.push('/market-hub')">
         <el-icon><DataLine /></el-icon>
-        <span>基金</span>
+        <span>行情</span>
       </div>
-      <div class="mobile-nav-item" :class="{ active: activeMenu === '/rankings/hot' }" @click="router.push('/rankings/hot')">
-        <el-icon><Histogram /></el-icon>
-        <span>排行</span>
+      <div class="mobile-nav-item" :class="{ active: isMobileActive('/simulation') }" @click="router.push('/simulation')">
+        <el-icon><Wallet /></el-icon>
+        <span>模拟</span>
       </div>
-      <div class="mobile-nav-item" :class="{ active: activeMenu === '/user' }" @click="router.push(userStore.token ? '/profile' : '/login')">
+      <div class="mobile-nav-item" :class="{ active: isMobileActive('/profile') || isMobileActive('/login') }" @click="router.push(userStore.token ? '/profile' : '/login')">
         <el-icon><User /></el-icon>
         <span>我的</span>
       </div>
     </div>
+
+    <!-- 全局搜索组件 -->
+    <GlobalSearch ref="globalSearchRef" />
   </el-container>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useBackgroundStore, BACKGROUND_THEMES } from '@/stores/background'
 import { ElMessage } from 'element-plus'
-import { ChatDotRound } from '@element-plus/icons-vue'
+import { Top, Search, Star, DataLine, User, Brush, Wallet } from '@element-plus/icons-vue'
 import AiAssistant from '@/components/AiAssistant.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
+import GlobalSearch from '@/components/GlobalSearch.vue'
 import dataUpdateWs from '@/utils/websocket'
-import { initShortcuts, SHORTCUT_HELP } from '@/utils/shortcuts'
+import { initShortcuts, SHORTCUT_HELP, getShortcutHint } from '@/utils/shortcuts'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const bgStore = useBackgroundStore()
 const themes = BACKGROUND_THEMES
+const globalSearchRef = ref(null)
+const showBackTop = ref(false)
+const showShortcutHelp = ref(false)
+
+function handleScroll() {
+  showBackTop.value = window.scrollY > 400
+}
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 
 const activeMenu = computed(() => {
   const path = route.path
   if (path.startsWith('/rankings')) return '/rankings/hot'
   return path
 })
+
+function isMobileActive(path) {
+  return route.path === path || route.path.startsWith(path + '/')
+}
 
 function handleCommand(command) {
   if (command === 'profile') {
@@ -183,12 +211,12 @@ let cleanupShortcuts = null
 
 onMounted(() => {
   dataUpdateWs.connect()
+  window.addEventListener('scroll', handleScroll, { passive: true })
 
   // 初始化全局快捷键
   cleanupShortcuts = initShortcuts({
     onSearch: () => {
-      router.push('/funds')
-      ElMessage.info('快捷键: Ctrl+K 打开搜索')
+      globalSearchRef.value?.open()
     },
     onWatchlist: () => {
       router.push('/watchlist')
@@ -204,6 +232,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   dataUpdateWs.disconnect()
+  window.removeEventListener('scroll', handleScroll)
   if (cleanupShortcuts) cleanupShortcuts()
 })
 </script>
@@ -214,6 +243,55 @@ onUnmounted(() => {
 }
 .fade-enter-from, .fade-leave-to {
   opacity: 0;
+}
+
+.slide-fade-enter-active {
+  transition: all 0.25s ease-out;
+}
+.slide-fade-leave-active {
+  transition: all 0.15s ease-in;
+}
+.slide-fade-enter-from {
+  opacity: 0;
+  transform: translateY(12px);
+}
+.slide-fade-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 90px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--card-bg, #1a1a2e);
+  border: 1px solid var(--border-color, #2a2a3a);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 999;
+  transition: all 0.2s;
+  color: var(--text-secondary, #999);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.3);
+  &:hover {
+    background: var(--primary-color, #4f8eff);
+    color: #fff;
+    border-color: var(--primary-color, #4f8eff);
+    transform: translateY(-2px);
+  }
+}
+
+@media (max-width: 768px) {
+  .back-to-top {
+    right: 16px;
+    bottom: 76px;
+    width: 36px;
+    height: 36px;
+  }
 }
 
 .layout-container {
@@ -239,7 +317,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   height: 64px;
-  padding: 0 24px;
+  padding: 0 16px;
 }
 
 .header-left {
@@ -283,14 +361,15 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  overflow-x: auto;
+  overflow-x: hidden;
+  overflow-y: hidden;
 
   .el-menu-item {
-    font-size: 15px !important;
+    font-size: 14px !important;
     font-weight: 500;
     height: 100%;
     line-height: 64px;
-    padding: 0 18px;
+    padding: 0 26px;
     white-space: nowrap;
     flex-shrink: 0;
     border-radius: 0;
@@ -298,12 +377,7 @@ onUnmounted(() => {
     transition: color 0.2s;
     color: var(--text-secondary, #8b8b9e);
     position: relative;
-    letter-spacing: 0.5px;
-
-    .el-icon {
-      margin-right: 5px;
-      font-size: 15px;
-    }
+    letter-spacing: 0.3px;
 
     &:hover {
       color: var(--text-primary, #e8e8f0);
@@ -337,6 +411,40 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.shortcut-help-btn {
+  background: transparent;
+  border: 1px solid var(--border-color, #2a2a3a);
+  color: var(--text-secondary, #8b8b9e);
+  &:hover {
+    background: var(--card-bg, #1a1a2e);
+    color: var(--text-primary, #e8e8f0);
+  }
+}
+
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shortcut-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.shortcut-desc {
+  color: var(--text-primary, #e8e8f0);
+  font-size: 14px;
+}
+.shortcut-key {
+  background: var(--card-bg, #1a1a2e);
+  border: 1px solid var(--border-color, #2a2a3a);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: monospace;
+  color: var(--text-secondary, #8b8b9e);
 }
 
 .user-info {
@@ -381,6 +489,7 @@ onUnmounted(() => {
   background: transparent;
   min-height: calc(100vh - 64px);
   padding: 0;
+  overflow-x: hidden;
 }
 
 .bg-switch-btn {
@@ -415,53 +524,86 @@ onUnmounted(() => {
 }
 
 .bg-panel-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-primary, #e8e8f0);
-  margin-bottom: 12px;
+  margin-bottom: 14px;
+  letter-spacing: 0.5px;
 }
 
 .bg-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  margin-bottom: 14px;
 }
 
 .bg-item {
   text-align: center;
   cursor: pointer;
-  padding: 6px;
-  border-radius: 8px;
+  padding: 8px 6px;
+  border-radius: 10px;
   border: 2px solid transparent;
   transition: all 0.2s ease;
+  background: var(--tint-03, rgba(255,255,255,0.02));
 }
 
 .bg-item:hover {
-  background: var(--border-primary, var(--tint-04));
+  background: var(--tint-06, rgba(255,255,255,0.05));
+  border-color: var(--border-secondary, var(--tint-08));
 }
 
 .bg-item.active {
   border-color: var(--accent-blue, #4f8eff);
-  background: rgba(var(--accent-blue-rgb, 79,142,255), 0.08);
+  background: rgba(var(--accent-blue-rgb, 79,142,255), 0.06);
 }
 
 .bg-preview {
   width: 100%;
-  height: 32px;
-  border-radius: 6px;
+  height: 40px;
+  border-radius: 8px;
   border: 1px solid var(--border-secondary, var(--tint-08));
-  margin-bottom: 4px;
+  margin-bottom: 6px;
+  overflow: hidden;
+  position: relative;
+}
+
+.bg-preview-accent {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  border-radius: 0 0 7px 7px;
+}
+
+.bg-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .bg-name {
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+  line-height: 1.3;
+}
+
+.bg-desc {
+  font-size: 10px;
   color: var(--text-secondary, #8b8b9e);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bg-item.active .bg-name {
   color: var(--accent-blue, #4f8eff);
-  font-weight: 600;
+}
+
+.bg-item.active .bg-desc {
+  color: rgba(var(--accent-blue-rgb, 79,142,255), 0.7);
 }
 
 /* 移动端底部导航 - 默认隐藏 */
@@ -518,9 +660,10 @@ onUnmounted(() => {
     padding-bottom: 70px;
   }
 
-  /* 隐藏顶部右侧工具栏（保留登录按钮） */
+  /* 隐藏顶部右侧工具栏（保留登录按钮和搜索） */
   .header-right .bg-switch-btn,
-  .header-right .notification-center {
+  .header-right .notification-center,
+  .header-right .shortcut-help-btn {
     display: none;
   }
 }

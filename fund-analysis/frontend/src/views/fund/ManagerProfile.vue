@@ -1,3 +1,15 @@
+<!--
+  ManagerProfile - 基金经理个人资料与业绩展示页面
+
+  主要功能：
+  - 基金经理基本信息（姓名、任职年限、管理规模、从业经历）
+  - 管理基金列表（旗下所有基金及其业绩表现）
+  - 历史业绩走势图（累计收益 vs 基准）
+  - 风险收益指标（年化收益、波动率、最大回撤、夏普比率）
+  - 投资风格分析
+
+  路由：/manager/:id
+-->
 <template>
   <div class="page-container manager-profile-page">
     <div class="card dark-card">
@@ -154,7 +166,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getManagerProfile, getManagerPerformance } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft, Coin, FolderOpened, TrendCharts, Top } from '@element-plus/icons-vue'
 
 /**

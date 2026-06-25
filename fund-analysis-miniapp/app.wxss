@@ -1,35 +1,22 @@
-/* ====== 默认主题：深色 ====== */
+/* ====== 默认主题：深蓝 ====== */
 page {
-  --page-bg: #000000;
-  --card-bg: rgba(13, 13, 13, 0.7);
-  --elevated-bg: #141414;
-  --text-primary: #e8e8f0;
-  --text-secondary: #8b8b9e;
-  --text-dim: #555555;
-  --border-color: rgba(200, 200, 220, 0.06);
-  --input-bg: #141414;
-  --nav-bg: #0a0a0a;
-  --shadow: rgba(0, 0, 0, 0.05);
+  --page-bg: #080c20;
+  --card-bg: rgba(12,18,45,0.7);
+  --elevated-bg: #0c1530;
+  --text-primary: #d0d8f8;
+  --text-secondary: #7888b8;
+  --text-dim: #4a5878;
+  --border-color: rgba(91,154,255,0.1);
+  --input-bg: #0c1530;
+  --nav-bg: #080c20;
+  --shadow: rgba(0,0,0,0.3);
+  --accent: #5b9aff;
 
   background-color: var(--page-bg);
   color: var(--text-primary);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 28rpx;
   line-height: 1.5;
-}
-
-/* ====== 浅色主题 ====== */
-page.theme-light {
-  --page-bg: #f5f6fa;
-  --card-bg: #ffffff;
-  --elevated-bg: #ffffff;
-  --text-primary: #1a1a2e;
-  --text-secondary: #666666;
-  --text-dim: #999999;
-  --border-color: rgba(0, 0, 0, 0.08);
-  --input-bg: #f0f2f5;
-  --nav-bg: #ffffff;
-  --shadow: rgba(0, 0, 0, 0.08);
 }
 
 /* ====== 涨跌颜色（通用） ====== */
@@ -42,7 +29,7 @@ page.theme-light {
 }
 
 .text-flat {
-  color: #8b8b9e;
+  color: var(--text-dim);
 }
 
 /* ====== 背景 ====== */
@@ -73,7 +60,7 @@ page.theme-light {
 
 /* ====== 强调色 ====== */
 .text-accent {
-  color: #4f8eff;
+  color: var(--accent);
 }
 
 /* ====== 边框 ====== */
@@ -128,7 +115,7 @@ page.theme-light {
 
 /* ====== 按钮 ====== */
 .btn-primary {
-  background-color: #4f8eff;
+  background-color: var(--accent);
   color: #ffffff;
   border-radius: 12rpx;
   padding: 16rpx 32rpx;
@@ -138,8 +125,8 @@ page.theme-light {
 
 .btn-outline {
   background-color: transparent;
-  color: #4f8eff;
-  border: 1rpx solid #4f8eff;
+  color: var(--accent);
+  border: 1rpx solid var(--accent);
   border-radius: 12rpx;
   padding: 16rpx 32rpx;
   text-align: center;

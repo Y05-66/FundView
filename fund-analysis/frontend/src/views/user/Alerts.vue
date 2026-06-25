@@ -1,3 +1,16 @@
+<!--
+  Alerts - 用户预警管理页面
+
+  主要功能：
+  - 预警规则列表（展示所有已设置的预警条件）
+  - 创建预警（支持净值、涨跌幅、收益率等多种触发条件）
+  - 编辑/删除预警规则
+  - 预警触发历史记录（查看已触发的预警及触发时间）
+  - 预警状态管理（启用/禁用）
+
+  路由：/alerts
+  权限：需要登录（requiresAuth: true）
+-->
 <template>
   <div class="page-container alerts-page">
     <div class="card dark-card">
@@ -181,7 +194,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getUserAlerts, createAlert, updateAlert, deleteAlert, getAlertLogs, searchFunds } from '@/api/fund'
 import { ElMessage } from 'element-plus'
@@ -368,7 +381,7 @@ function clearFundSearch() {
  */
 function selectFund(item) {
   // 添加到搜索历史
-  searchHistoryUtil.add(item)
+  searchHistoryUtil.add(item.fundCode)
   fundSearchHistory.value = searchHistoryUtil.get()
   createForm.value.fundCode = item.fundCode
   selectedFundName.value = item.fundName
@@ -447,6 +460,11 @@ async function handleDelete(id) {
 onMounted(() => {
   fetchAlerts()
 })
+
+// 清理搜索防抖定时器
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
+})
 </script>
 
 <style scoped>
@@ -464,7 +482,7 @@ onMounted(() => {
 }
 
 .card-header h3 {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-primary);
   margin: 0;

@@ -1,10 +1,29 @@
+/**
+ * @module stores/background
+ * @description 背景主题状态管理 Store
+ *
+ * 提供 8 种深色主题（纯黑、深蓝、极光、午夜紫、暗绿、暖黑、深海、玫瑰），
+ * 通过 CSS 自定义变量实现全局主题切换，主题偏好持久化到 localStorage。
+ *
+ * @example
+ * import { useBackgroundStore } from '@/stores/background'
+ * const bgStore = useBackgroundStore()
+ * bgStore.setTheme('aurora')
+ */
+
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+/**
+ * 可用背景主题列表
+ * 每个主题包含 id、名称、描述、背景样式及完整的 CSS 自定义变量集合。
+ * @type {Array<{id: string, name: string, desc: string, bg: string, style: Object, cssVars: Object}>}
+ */
 export const BACKGROUND_THEMES = [
   {
     id: 'pure-black',
     name: '纯黑',
+    desc: '极致暗黑，省电护眼',
     bg: '#000',
     style: { background: '#000' },
     cssVars: {
@@ -41,54 +60,56 @@ export const BACKGROUND_THEMES = [
   {
     id: 'deep-blue',
     name: '深蓝',
-    bg: 'linear-gradient(135deg, #0a0e27 0%, #1a1a3e 50%, #0d1b2a 100%)',
-    style: { background: 'linear-gradient(135deg, #0a0e27 0%, #1a1a3e 50%, #0d1b2a 100%)' },
+    desc: '沉稳深邃，专业金融',
+    bg: 'linear-gradient(135deg, #080c20 0%, #0e1a3a 50%, #0a1628 100%)',
+    style: { background: 'linear-gradient(135deg, #080c20 0%, #0e1a3a 50%, #0a1628 100%)' },
     cssVars: {
-      '--bg-primary': '#0a0e27',
-      '--bg-surface': 'rgba(15,20,50,0.7)',
-      '--bg-surface-alt': 'rgba(15,20,50,0.4)',
-      '--bg-surface-hover': 'rgba(25,30,65,0.8)',
-      '--bg-header': 'rgba(10,14,39,0.85)',
-      '--bg-elevated': '#0f1530',
-      '--border-primary': 'rgba(100,130,255,0.1)',
-      '--border-secondary': 'rgba(100,130,255,0.14)',
-      '--border-hover': 'rgba(100,130,255,0.2)',
-      '--text-primary': '#c8d0f0',
-      '--text-secondary': '#7888b0',
-      '--text-dim': '#4a5578',
-      '--text-on-accent': '#c8d0f0',
+      '--bg-primary': '#080c20',
+      '--bg-surface': 'rgba(12,18,45,0.7)',
+      '--bg-surface-alt': 'rgba(12,18,45,0.4)',
+      '--bg-surface-hover': 'rgba(20,30,65,0.8)',
+      '--bg-header': 'rgba(8,12,32,0.85)',
+      '--bg-elevated': '#0c1530',
+      '--border-primary': 'rgba(80,120,255,0.1)',
+      '--border-secondary': 'rgba(80,120,255,0.14)',
+      '--border-hover': 'rgba(80,120,255,0.22)',
+      '--text-primary': '#d0d8f8',
+      '--text-secondary': '#7888b8',
+      '--text-dim': '#4a5878',
+      '--text-on-accent': '#d0d8f8',
       '--accent-blue': '#5b9aff',
       '--accent-purple': '#7c6ef0',
       '--accent-gradient': 'linear-gradient(135deg, #5b9aff 0%, #7c6ef0 100%)',
       '--accent-blue-rgb': '91,154,255',
       '--accent-purple-rgb': '124,110,240',
-      '--tint-03': 'rgba(100,150,255,0.04)',
-      '--tint-04': 'rgba(100,150,255,0.05)',
-      '--tint-05': 'rgba(100,150,255,0.06)',
-      '--tint-06': 'rgba(100,150,255,0.08)',
-      '--tint-08': 'rgba(100,150,255,0.1)',
-      '--tint-10': 'rgba(100,150,255,0.12)',
-      '--tint-15': 'rgba(100,150,255,0.18)',
-      '--tint-20': 'rgba(100,150,255,0.25)',
-      '--scrollbar-thumb': 'rgba(100,150,255,0.2)',
-      '--scrollbar-hover': 'rgba(100,150,255,0.35)'
+      '--tint-03': 'rgba(91,154,255,0.04)',
+      '--tint-04': 'rgba(91,154,255,0.05)',
+      '--tint-05': 'rgba(91,154,255,0.06)',
+      '--tint-06': 'rgba(91,154,255,0.08)',
+      '--tint-08': 'rgba(91,154,255,0.1)',
+      '--tint-10': 'rgba(91,154,255,0.13)',
+      '--tint-15': 'rgba(91,154,255,0.18)',
+      '--tint-20': 'rgba(91,154,255,0.25)',
+      '--scrollbar-thumb': 'rgba(91,154,255,0.2)',
+      '--scrollbar-hover': 'rgba(91,154,255,0.35)'
     }
   },
   {
     id: 'aurora',
     name: '极光',
-    bg: 'linear-gradient(135deg, #0c0c1d 0%, #1a0a2e 30%, #0d1f3c 60%, #0a1628 100%)',
-    style: { background: 'linear-gradient(135deg, #0c0c1d 0%, #1a0a2e 30%, #0d1f3c 60%, #0a1628 100%)' },
+    desc: '梦幻紫蓝，科技感十足',
+    bg: 'linear-gradient(135deg, #0a0a1a 0%, #15082a 35%, #0c1a38 65%, #081420 100%)',
+    style: { background: 'linear-gradient(135deg, #0a0a1a 0%, #15082a 35%, #0c1a38 65%, #081420 100%)' },
     cssVars: {
-      '--bg-primary': '#0c0c1d',
-      '--bg-surface': 'rgba(18,14,40,0.7)',
-      '--bg-surface-alt': 'rgba(18,14,40,0.4)',
-      '--bg-surface-hover': 'rgba(28,22,55,0.8)',
-      '--bg-header': 'rgba(12,12,29,0.85)',
-      '--bg-elevated': '#110e28',
-      '--border-primary': 'rgba(168,85,247,0.08)',
-      '--border-secondary': 'rgba(168,85,247,0.12)',
-      '--border-hover': 'rgba(168,85,247,0.18)',
+      '--bg-primary': '#0a0a1a',
+      '--bg-surface': 'rgba(16,12,38,0.7)',
+      '--bg-surface-alt': 'rgba(16,12,38,0.4)',
+      '--bg-surface-hover': 'rgba(26,20,55,0.8)',
+      '--bg-header': 'rgba(10,10,26,0.85)',
+      '--bg-elevated': '#100e28',
+      '--border-primary': 'rgba(155,126,248,0.08)',
+      '--border-secondary': 'rgba(155,126,248,0.12)',
+      '--border-hover': 'rgba(155,126,248,0.2)',
       '--text-primary': '#d8d0f0',
       '--text-secondary': '#8880a8',
       '--text-dim': '#554870',
@@ -98,69 +119,71 @@ export const BACKGROUND_THEMES = [
       '--accent-gradient': 'linear-gradient(135deg, #9b7ef8 0%, #d06af0 100%)',
       '--accent-blue-rgb': '155,126,248',
       '--accent-purple-rgb': '208,106,240',
-      '--tint-03': 'rgba(180,120,255,0.04)',
-      '--tint-04': 'rgba(180,120,255,0.05)',
-      '--tint-05': 'rgba(180,120,255,0.06)',
-      '--tint-06': 'rgba(180,120,255,0.08)',
-      '--tint-08': 'rgba(180,120,255,0.1)',
-      '--tint-10': 'rgba(180,120,255,0.12)',
-      '--tint-15': 'rgba(180,120,255,0.18)',
-      '--tint-20': 'rgba(180,120,255,0.25)',
-      '--scrollbar-thumb': 'rgba(180,120,255,0.2)',
-      '--scrollbar-hover': 'rgba(180,120,255,0.35)'
+      '--tint-03': 'rgba(155,126,248,0.04)',
+      '--tint-04': 'rgba(155,126,248,0.05)',
+      '--tint-05': 'rgba(155,126,248,0.06)',
+      '--tint-06': 'rgba(155,126,248,0.08)',
+      '--tint-08': 'rgba(155,126,248,0.1)',
+      '--tint-10': 'rgba(155,126,248,0.13)',
+      '--tint-15': 'rgba(155,126,248,0.18)',
+      '--tint-20': 'rgba(155,126,248,0.25)',
+      '--scrollbar-thumb': 'rgba(155,126,248,0.2)',
+      '--scrollbar-hover': 'rgba(155,126,248,0.35)'
     }
   },
   {
     id: 'midnight',
     name: '午夜紫',
-    bg: 'linear-gradient(135deg, #0f0014 0%, #1a0025 50%, #0d001a 100%)',
-    style: { background: 'linear-gradient(135deg, #0f0014 0%, #1a0025 50%, #0d001a 100%)' },
+    desc: '优雅神秘，深夜模式',
+    bg: 'linear-gradient(135deg, #0d0012 0%, #180028 50%, #0b0018 100%)',
+    style: { background: 'linear-gradient(135deg, #0d0012 0%, #180028 50%, #0b0018 100%)' },
     cssVars: {
-      '--bg-primary': '#0f0014',
-      '--bg-surface': 'rgba(22,8,35,0.7)',
-      '--bg-surface-alt': 'rgba(22,8,35,0.4)',
-      '--bg-surface-hover': 'rgba(32,16,48,0.8)',
-      '--bg-header': 'rgba(15,0,20,0.85)',
-      '--bg-elevated': '#160a24',
-      '--border-primary': 'rgba(168,85,247,0.1)',
-      '--border-secondary': 'rgba(168,85,247,0.14)',
-      '--border-hover': 'rgba(168,85,247,0.2)',
-      '--text-primary': '#e0d0f0',
-      '--text-secondary': '#9080a8',
-      '--text-dim': '#5a4870',
-      '--text-on-accent': '#e0d0f0',
+      '--bg-primary': '#0d0012',
+      '--bg-surface': 'rgba(20,6,32,0.7)',
+      '--bg-surface-alt': 'rgba(20,6,32,0.4)',
+      '--bg-surface-hover': 'rgba(30,14,48,0.8)',
+      '--bg-header': 'rgba(13,0,18,0.85)',
+      '--bg-elevated': '#140822',
+      '--border-primary': 'rgba(176,122,247,0.1)',
+      '--border-secondary': 'rgba(176,122,247,0.14)',
+      '--border-hover': 'rgba(176,122,247,0.22)',
+      '--text-primary': '#e0d0f5',
+      '--text-secondary': '#9080b0',
+      '--text-dim': '#5a4875',
+      '--text-on-accent': '#e0d0f5',
       '--accent-blue': '#b07af7',
       '--accent-purple': '#e060d0',
       '--accent-gradient': 'linear-gradient(135deg, #b07af7 0%, #e060d0 100%)',
       '--accent-blue-rgb': '176,122,247',
       '--accent-purple-rgb': '224,96,208',
-      '--tint-03': 'rgba(200,140,255,0.04)',
-      '--tint-04': 'rgba(200,140,255,0.05)',
-      '--tint-05': 'rgba(200,140,255,0.06)',
-      '--tint-06': 'rgba(200,140,255,0.08)',
-      '--tint-08': 'rgba(200,140,255,0.1)',
-      '--tint-10': 'rgba(200,140,255,0.12)',
-      '--tint-15': 'rgba(200,140,255,0.18)',
-      '--tint-20': 'rgba(200,140,255,0.25)',
-      '--scrollbar-thumb': 'rgba(200,140,255,0.2)',
-      '--scrollbar-hover': 'rgba(200,140,255,0.35)'
+      '--tint-03': 'rgba(176,122,247,0.04)',
+      '--tint-04': 'rgba(176,122,247,0.05)',
+      '--tint-05': 'rgba(176,122,247,0.06)',
+      '--tint-06': 'rgba(176,122,247,0.08)',
+      '--tint-08': 'rgba(176,122,247,0.1)',
+      '--tint-10': 'rgba(176,122,247,0.13)',
+      '--tint-15': 'rgba(176,122,247,0.18)',
+      '--tint-20': 'rgba(176,122,247,0.25)',
+      '--scrollbar-thumb': 'rgba(176,122,247,0.2)',
+      '--scrollbar-hover': 'rgba(176,122,247,0.35)'
     }
   },
   {
     id: 'dark-green',
     name: '暗绿',
-    bg: 'linear-gradient(135deg, #000f0a 0%, #0a1f14 50%, #051510 100%)',
-    style: { background: 'linear-gradient(135deg, #000f0a 0%, #0a1f14 50%, #051510 100%)' },
+    desc: '自然清新，护眼舒适',
+    bg: 'linear-gradient(135deg, #000d08 0%, #081c12 50%, #041210 100%)',
+    style: { background: 'linear-gradient(135deg, #000d08 0%, #081c12 50%, #041210 100%)' },
     cssVars: {
-      '--bg-primary': '#000f0a',
-      '--bg-surface': 'rgba(8,25,20,0.7)',
-      '--bg-surface-alt': 'rgba(8,25,20,0.4)',
-      '--bg-surface-hover': 'rgba(15,35,28,0.8)',
-      '--bg-header': 'rgba(0,15,10,0.85)',
-      '--bg-elevated': '#0a1e16',
+      '--bg-primary': '#000d08',
+      '--bg-surface': 'rgba(6,22,16,0.7)',
+      '--bg-surface-alt': 'rgba(6,22,16,0.4)',
+      '--bg-surface-hover': 'rgba(12,32,24,0.8)',
+      '--bg-header': 'rgba(0,13,8,0.85)',
+      '--bg-elevated': '#081a12',
       '--border-primary': 'rgba(34,197,94,0.08)',
       '--border-secondary': 'rgba(34,197,94,0.12)',
-      '--border-hover': 'rgba(34,197,94,0.18)',
+      '--border-hover': 'rgba(34,197,94,0.2)',
       '--text-primary': '#d0f0e0',
       '--text-secondary': '#70a888',
       '--text-dim': '#406850',
@@ -170,33 +193,34 @@ export const BACKGROUND_THEMES = [
       '--accent-gradient': 'linear-gradient(135deg, #3ddc84 0%, #2dd4a0 100%)',
       '--accent-blue-rgb': '61,220,132',
       '--accent-purple-rgb': '45,212,160',
-      '--tint-03': 'rgba(80,220,140,0.04)',
-      '--tint-04': 'rgba(80,220,140,0.05)',
-      '--tint-05': 'rgba(80,220,140,0.06)',
-      '--tint-06': 'rgba(80,220,140,0.08)',
-      '--tint-08': 'rgba(80,220,140,0.1)',
-      '--tint-10': 'rgba(80,220,140,0.12)',
-      '--tint-15': 'rgba(80,220,140,0.18)',
-      '--tint-20': 'rgba(80,220,140,0.25)',
-      '--scrollbar-thumb': 'rgba(80,220,140,0.2)',
-      '--scrollbar-hover': 'rgba(80,220,140,0.35)'
+      '--tint-03': 'rgba(61,220,132,0.04)',
+      '--tint-04': 'rgba(61,220,132,0.05)',
+      '--tint-05': 'rgba(61,220,132,0.06)',
+      '--tint-06': 'rgba(61,220,132,0.08)',
+      '--tint-08': 'rgba(61,220,132,0.1)',
+      '--tint-10': 'rgba(61,220,132,0.13)',
+      '--tint-15': 'rgba(61,220,132,0.18)',
+      '--tint-20': 'rgba(61,220,132,0.25)',
+      '--scrollbar-thumb': 'rgba(61,220,132,0.2)',
+      '--scrollbar-hover': 'rgba(61,220,132,0.35)'
     }
   },
   {
     id: 'warm-dark',
     name: '暖黑',
-    bg: 'linear-gradient(135deg, #12100e 0%, #1a1612 50%, #0f0d0b 100%)',
-    style: { background: 'linear-gradient(135deg, #12100e 0%, #1a1612 50%, #0f0d0b 100%)' },
+    desc: '温暖柔和，减少蓝光',
+    bg: 'linear-gradient(135deg, #100e0c 0%, #181410 50%, #0e0c0a 100%)',
+    style: { background: 'linear-gradient(135deg, #100e0c 0%, #181410 50%, #0e0c0a 100%)' },
     cssVars: {
-      '--bg-primary': '#12100e',
-      '--bg-surface': 'rgba(24,20,16,0.7)',
-      '--bg-surface-alt': 'rgba(24,20,16,0.4)',
-      '--bg-surface-hover': 'rgba(34,28,22,0.8)',
-      '--bg-header': 'rgba(18,16,14,0.85)',
-      '--bg-elevated': '#1a1610',
-      '--border-primary': 'rgba(200,160,100,0.08)',
-      '--border-secondary': 'rgba(200,160,100,0.12)',
-      '--border-hover': 'rgba(200,160,100,0.18)',
+      '--bg-primary': '#100e0c',
+      '--bg-surface': 'rgba(22,18,14,0.7)',
+      '--bg-surface-alt': 'rgba(22,18,14,0.4)',
+      '--bg-surface-hover': 'rgba(32,26,20,0.8)',
+      '--bg-header': 'rgba(16,14,12,0.85)',
+      '--bg-elevated': '#181410',
+      '--border-primary': 'rgba(220,180,120,0.08)',
+      '--border-secondary': 'rgba(220,180,120,0.12)',
+      '--border-hover': 'rgba(220,180,120,0.2)',
       '--text-primary': '#f0e8d8',
       '--text-secondary': '#a89880',
       '--text-dim': '#686050',
@@ -211,24 +235,107 @@ export const BACKGROUND_THEMES = [
       '--tint-05': 'rgba(220,180,120,0.06)',
       '--tint-06': 'rgba(220,180,120,0.08)',
       '--tint-08': 'rgba(220,180,120,0.1)',
-      '--tint-10': 'rgba(220,180,120,0.12)',
+      '--tint-10': 'rgba(220,180,120,0.13)',
       '--tint-15': 'rgba(220,180,120,0.18)',
       '--tint-20': 'rgba(220,180,120,0.25)',
       '--scrollbar-thumb': 'rgba(220,180,120,0.2)',
       '--scrollbar-hover': 'rgba(220,180,120,0.35)'
     }
+  },
+  {
+    id: 'ocean',
+    name: '深海',
+    desc: '深邃海洋，沉静专注',
+    bg: 'linear-gradient(135deg, #040810 0%, #0a1828 50%, #061018 100%)',
+    style: { background: 'linear-gradient(135deg, #040810 0%, #0a1828 50%, #061018 100%)' },
+    cssVars: {
+      '--bg-primary': '#040810',
+      '--bg-surface': 'rgba(8,18,35,0.7)',
+      '--bg-surface-alt': 'rgba(8,18,35,0.4)',
+      '--bg-surface-hover': 'rgba(14,28,50,0.8)',
+      '--bg-header': 'rgba(4,8,16,0.85)',
+      '--bg-elevated': '#0a1625',
+      '--border-primary': 'rgba(56,189,248,0.08)',
+      '--border-secondary': 'rgba(56,189,248,0.12)',
+      '--border-hover': 'rgba(56,189,248,0.2)',
+      '--text-primary': '#d0e8f8',
+      '--text-secondary': '#6898b8',
+      '--text-dim': '#3a5870',
+      '--text-on-accent': '#d0e8f8',
+      '--accent-blue': '#38bdf8',
+      '--accent-purple': '#06b6d4',
+      '--accent-gradient': 'linear-gradient(135deg, #38bdf8 0%, #06b6d4 100%)',
+      '--accent-blue-rgb': '56,189,248',
+      '--accent-purple-rgb': '6,182,212',
+      '--tint-03': 'rgba(56,189,248,0.04)',
+      '--tint-04': 'rgba(56,189,248,0.05)',
+      '--tint-05': 'rgba(56,189,248,0.06)',
+      '--tint-06': 'rgba(56,189,248,0.08)',
+      '--tint-08': 'rgba(56,189,248,0.1)',
+      '--tint-10': 'rgba(56,189,248,0.13)',
+      '--tint-15': 'rgba(56,189,248,0.18)',
+      '--tint-20': 'rgba(56,189,248,0.25)',
+      '--scrollbar-thumb': 'rgba(56,189,248,0.2)',
+      '--scrollbar-hover': 'rgba(56,189,248,0.35)'
+    }
+  },
+  {
+    id: 'rose',
+    name: '玫瑰',
+    desc: '优雅浪漫，温柔色调',
+    bg: 'linear-gradient(135deg, #12080c 0%, #1e0a14 50%, #140810 100%)',
+    style: { background: 'linear-gradient(135deg, #12080c 0%, #1e0a14 50%, #140810 100%)' },
+    cssVars: {
+      '--bg-primary': '#12080c',
+      '--bg-surface': 'rgba(28,12,20,0.7)',
+      '--bg-surface-alt': 'rgba(28,12,20,0.4)',
+      '--bg-surface-hover': 'rgba(40,18,30,0.8)',
+      '--bg-header': 'rgba(18,8,12,0.85)',
+      '--bg-elevated': '#1c0e16',
+      '--border-primary': 'rgba(244,114,182,0.08)',
+      '--border-secondary': 'rgba(244,114,182,0.12)',
+      '--border-hover': 'rgba(244,114,182,0.2)',
+      '--text-primary': '#f5d0e0',
+      '--text-secondary': '#b87898',
+      '--text-dim': '#704858',
+      '--text-on-accent': '#f5d0e0',
+      '--accent-blue': '#f472b6',
+      '--accent-purple': '#e85d90',
+      '--accent-gradient': 'linear-gradient(135deg, #f472b6 0%, #e85d90 100%)',
+      '--accent-blue-rgb': '244,114,182',
+      '--accent-purple-rgb': '232,93,144',
+      '--tint-03': 'rgba(244,114,182,0.04)',
+      '--tint-04': 'rgba(244,114,182,0.05)',
+      '--tint-05': 'rgba(244,114,182,0.06)',
+      '--tint-06': 'rgba(244,114,182,0.08)',
+      '--tint-08': 'rgba(244,114,182,0.1)',
+      '--tint-10': 'rgba(244,114,182,0.13)',
+      '--tint-15': 'rgba(244,114,182,0.18)',
+      '--tint-20': 'rgba(244,114,182,0.25)',
+      '--scrollbar-thumb': 'rgba(244,114,182,0.2)',
+      '--scrollbar-hover': 'rgba(244,114,182,0.35)'
+    }
   }
 ]
 
 export const useBackgroundStore = defineStore('background', () => {
-  const currentTheme = ref(localStorage.getItem('bg-theme') || 'pure-black')
+  const currentTheme = ref(localStorage.getItem('bg-theme') || 'deep-blue')
 
+  /**
+   * 切换主题
+   * 更新当前主题 ID，持久化到 localStorage，并立即应用新主题样式。
+   * @param {string} themeId - 主题 ID（如 'pure-black'、'deep-blue'、'aurora' 等）
+   */
   function setTheme(themeId) {
     currentTheme.value = themeId
     localStorage.setItem('bg-theme', themeId)
     applyTheme()
   }
 
+  /**
+   * 应用当前主题
+   * 根据 currentTheme 查找主题配置，将背景样式和所有 CSS 自定义变量设置到 document.documentElement。
+   */
   function applyTheme() {
     const theme = BACKGROUND_THEMES.find(t => t.id === currentTheme.value)
     if (theme) {
@@ -244,6 +351,10 @@ export const useBackgroundStore = defineStore('background', () => {
     }
   }
 
+  /**
+   * 初始化主题
+   * 在应用启动时调用，将持久化的主题设置应用到页面。
+   */
   function init() {
     applyTheme()
   }

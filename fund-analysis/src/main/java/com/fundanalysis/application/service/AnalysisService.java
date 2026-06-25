@@ -197,7 +197,7 @@ public class AnalysisService {
                 healthScoreMapper.insert(entity);
             }
         } catch (Exception e) {
-            log.warn("Failed to save health score for {}: {}", fundCode, e.getMessage());
+            log.error("Failed to save health score for {}: {}", fundCode, e.getMessage(), e);
         }
     }
 }

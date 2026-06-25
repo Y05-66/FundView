@@ -1,9 +1,15 @@
+<!--
+  Watchlist - 自选基金页面，用户收藏基金的管理
+
+  主要功能：
+  - 实时估值刷新（5秒间隔）
+  - 基金搜索添加、批量操作、多维度排序、分组管理
+  - 数据来源：GET /api/v1/users/watchlist, WebSocket估值推送
+-->
 <template>
   <div class="page-container watchlist-page">
     <div class="main-layout">
-      <!-- 左侧：自选基金表格 -->
-      <div class="main-left">
-        <!-- 搜索添加区域 -->
+      <!-- 搜索添加区域 -->
         <div class="card dark-card search-card">
           <div class="search-row">
             <div class="search-input-wrapper"
@@ -90,6 +96,9 @@
               <span class="count-text">{{ filteredWatchlist.length }} 只</span>
             </div>
             <div class="header-right">
+              <el-button size="small" @click="showScreenshotDialog = true" class="screenshot-btn">
+                <el-icon><Camera /></el-icon> 截图导入
+              </el-button>
               <el-button size="small" @click="handleExport" class="export-btn">
                 <el-icon><Download /></el-icon> 导出
               </el-button>
@@ -111,26 +120,13 @@
             </el-tabs>
           </div>
 
-          <!-- 资产汇总 -->
-          <div v-if="watchlist.length > 0" class="summary-bar">
-            <div class="summary-left">
-              <span class="summary-label">账户资产</span>
-              <span class="summary-value">¥{{ totalCurrentValue }}</span>
-            </div>
-            <div class="summary-right">
-              <span class="summary-label">当日收益</span>
-              <span :class="totalDailyReturnClass" class="summary-profit">{{ totalDailyReturn }} {{ totalDailyReturnRate }}</span>
-              <span v-if="dailyReturnDate" class="summary-date">{{ dailyReturnDate }}</span>
-            </div>
-          </div>
-
           <el-table :data="sortedWatchlist" stripe v-loading="loading" style="width: 100%" class="fund-table">
-            <el-table-column prop="fundCode" label="代码" width="80">
+            <el-table-column prop="fundCode" label="代码" width="100">
               <template #default="{ row }">
                 <span class="fund-code">{{ row.fundCode }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="fundName" label="名称" width="350">
+            <el-table-column prop="fundName" label="名称" min-width="280">
               <template #default="{ row }">
                 <div class="fund-name-cell">
                   <el-link type="primary" @click="router.push(`/funds/${row.fundCode}`)" class="fund-name-link">
@@ -141,12 +137,12 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="净值" width="80">
+            <el-table-column label="最新净值" width="110" align="right">
               <template #default="{ row }">
                 <span class="number-value">{{ getNav(row.fundCode) }}</span>
               </template>
             </el-table-column>
-            <el-table-column width="110">
+            <el-table-column width="130">
               <template #header>
                 <div class="sort-header" @click.stop.prevent="toggleSort">
                   <span>日涨幅</span>
@@ -168,44 +164,30 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="1周" width="80" align="right">
+            <el-table-column label="近1周" width="110" align="right">
               <template #default="{ row }">
                 <span :class="getPeriodClass(row.fundCode, 'return1w')" class="period-value">
                   {{ getPeriodReturn(row.fundCode, 'return1w') }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="1月" width="80" align="right">
+            <el-table-column label="近1月" width="110" align="right">
               <template #default="{ row }">
                 <span :class="getPeriodClass(row.fundCode, 'return1m')" class="period-value">
                   {{ getPeriodReturn(row.fundCode, 'return1m') }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="1年" width="80" align="right">
+            <el-table-column label="近1年" width="110" align="right">
               <template #default="{ row }">
                 <span :class="getPeriodClass(row.fundCode, 'return1y')" class="period-value">
                   {{ getPeriodReturn(row.fundCode, 'return1y') }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="持仓盈亏" width="120" align="center">
-              <template #default="{ row }">
-                <div v-if="getProfitLoss(row.fundCode)" class="profit-cell">
-                  <span :class="getProfitClass(row.fundCode)" class="profit-value">
-                    {{ getProfitLoss(row.fundCode) }}
-                  </span>
-                  <span :class="getProfitClass(row.fundCode)" class="profit-rate">
-                    {{ getProfitRate(row.fundCode) }}
-                  </span>
-                </div>
-                <span v-else class="empty-value">-</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="160">
+            <el-table-column label="操作" width="140">
               <template #default="{ row }">
                 <div class="action-btns">
-                  <el-button class="action-btn buy-btn" @click="handleQuickBuy(row)" size="small">买入</el-button>
                   <el-button class="action-btn" @click="router.push(`/funds/${row.fundCode}`)" size="small">详情</el-button>
                   <el-dropdown trigger="click" @command="(cmd) => handleMoreAction(cmd, row)">
                     <el-button class="action-btn" size="small">更多</el-button>
@@ -225,95 +207,7 @@
             <el-button type="primary" @click="router.push('/funds')">去添加基金</el-button>
           </el-empty>
         </div>
-      </div>
-
-      <!-- 右侧：收益日历 -->
-      <div class="main-right">
-        <div class="card dark-card calendar-card">
-          <!-- 日历头部：点击年月可选择 -->
-          <div class="calendar-header">
-            <el-date-picker
-              v-model="calendarDate"
-              type="month"
-              placeholder="选择月份"
-              format="YYYY年MM月"
-              value-format="YYYY-MM"
-              :clearable="false"
-              @change="onCalendarDateChange"
-              size="small"
-              class="calendar-date-picker"
-            />
-          </div>
-
-          <!-- 收益汇总（下拉选择） -->
-          <div class="calendar-summary">
-            <div class="summary-item">
-              <el-select v-model="profitViewType" size="small" class="profit-type-select">
-                <el-option label="月收益" value="month" />
-                <el-option label="年收益" value="year" />
-                <el-option label="投资以来" value="allTime" />
-              </el-select>
-            </div>
-            <div class="summary-item">
-              <span class="summary-label">收益</span>
-              <span :class="currentProfitClass" class="summary-amount">{{ currentProfitText }}</span>
-            </div>
-            <div class="summary-item">
-              <span class="summary-label">收益率</span>
-              <span :class="currentProfitClass" class="summary-rate">{{ currentProfitRateText }}</span>
-            </div>
-          </div>
-
-          <!-- 星期标题 -->
-          <div class="calendar-weekdays">
-            <span v-for="day in weekdays" :key="day" class="weekday">{{ day }}</span>
-          </div>
-
-          <!-- 日历网格 -->
-          <div class="calendar-grid">
-            <div
-              v-for="(cell, idx) in calendarCells"
-              :key="idx"
-              class="calendar-cell"
-              :class="cellClass(cell)"
-            >
-              <span class="cell-day">{{ cell.day || '' }}</span>
-              <span v-if="cell.profitText" class="cell-profit">{{ cell.profitText }}</span>
-            </div>
-          </div>
-
-          <!-- 图例 -->
-          <div class="calendar-legend">
-            <span class="legend-item">
-              <span class="legend-dot rise"></span> 盈利
-            </span>
-            <span class="legend-item">
-              <span class="legend-dot fall"></span> 亏损
-            </span>
-            <span class="legend-item">
-              <span class="legend-dot none"></span> 无数据
-            </span>
-          </div>
-        </div>
-      </div>
     </div>
-
-    <!-- 快速买入对话框 -->
-    <el-dialog v-model="buyDialogVisible" title="快速买入" width="400px" :close-on-click-modal="false">
-      <div class="buy-dialog-content">
-        <div class="buy-fund-info">
-          <span class="buy-fund-code">{{ buyFundCode }}</span>
-          <span class="buy-fund-name">{{ buyFundName }}</span>
-        </div>
-        <el-input v-model="buyAmount" placeholder="请输入买入金额（元）" type="number" min="1">
-          <template #prefix>¥</template>
-        </el-input>
-      </div>
-      <template #footer>
-        <el-button @click="buyDialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="confirmQuickBuy">确认买入</el-button>
-      </template>
-    </el-dialog>
 
     <!-- 分组管理对话框 -->
     <el-dialog v-model="showGroupDialog" title="分组管理" width="500px">
@@ -349,16 +243,85 @@
         <el-button type="primary" @click="confirmMove">确认移动</el-button>
       </template>
     </el-dialog>
+
+    <!-- 截图导入对话框 -->
+    <el-dialog v-model="showScreenshotDialog" title="截图导入" width="500px" @close="resetScreenshotDialog">
+      <div class="screenshot-dialog">
+        <!-- 上传区域 -->
+        <div v-if="!screenshotResult" class="upload-area">
+          <div
+            class="upload-dropzone"
+            :class="{ 'is-dragover': isDragover }"
+            @dragover.prevent="isDragover = true"
+            @dragleave="isDragover = false"
+            @drop.prevent="handleDrop"
+            @click="triggerFileInput"
+          >
+            <el-icon class="upload-icon"><Upload /></el-icon>
+            <p class="upload-text">拖拽截图到此处，或点击上传</p>
+            <p class="upload-hint">支持支付宝、天天基金等基金App截图</p>
+          </div>
+          <input
+            ref="fileInput"
+            type="file"
+            accept="image/*"
+            style="display: none"
+            @change="handleFileSelect"
+          />
+          <div v-if="screenshotPreview" class="preview-area">
+            <img :src="screenshotPreview" class="preview-image" />
+            <el-button type="primary" @click="recognizeScreenshotAction" :loading="recognizing" class="recognize-btn">
+              开始识别
+            </el-button>
+          </div>
+        </div>
+
+        <!-- 识别结果 -->
+        <div v-else class="result-area">
+          <div class="result-header">
+            <span class="result-title">识别结果</span>
+            <el-button text @click="resetScreenshotDialog">重新上传</el-button>
+          </div>
+          <div v-if="screenshotResult.funds.length === 0" class="empty-result">
+            <p>未识别到基金信息</p>
+            <p class="empty-hint">请确保截图来自支付宝等基金App的持仓或交易页面</p>
+          </div>
+          <div v-else class="fund-list">
+            <div v-for="fund in screenshotResult.funds" :key="fund.code" class="fund-item" :class="{ 'is-invalid': !fund.valid }">
+              <el-checkbox v-model="fund.selected" :disabled="!fund.valid" />
+              <div class="fund-info">
+                <span class="fund-code">{{ fund.code }}</span>
+                <span class="fund-name">{{ fund.fundName || fund.name }}</span>
+                <span v-if="fund.fundTypeName" class="fund-type">{{ fund.fundTypeName }}</span>
+              </div>
+              <div v-if="fund.amount" class="fund-amount">
+                ¥{{ fund.amount }}
+              </div>
+              <div v-if="!fund.valid" class="fund-invalid">
+                {{ fund.validMessage || '不存在' }}
+              </div>
+            </div>
+          </div>
+          <div v-if="screenshotResult.validCount > 0" class="result-footer">
+            <span class="selected-count">已选 {{ selectedFundCount }} 只基金</span>
+            <el-button type="primary" @click="batchAddFunds" :loading="batchAdding" :disabled="selectedFundCount === 0">
+              添加到自选
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { getWatchlist, removeFromWatchlist, getWatchlistEstimates, getWatchlistProfitCalendar, getFundList, addToWatchlist, getSuggestions } from '@/api/fund'
+import { getWatchlist, removeFromWatchlist, getWatchlistEstimates, getFundList, addToWatchlist, getSuggestions, recognizeScreenshot, batchAddToWatchlist } from '@/api/fund'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Search, Folder, Download, Clock, Delete, Close, TrendCharts } from '@element-plus/icons-vue'
-import * as echarts from 'echarts'
+import { Refresh, Search, Folder, Download, Delete, Close, TrendCharts, Camera, Upload } from '@element-plus/icons-vue'
+import echarts from '@/utils/echarts'
+import dataUpdateWs from '@/utils/websocket'
 
 const router = useRouter()
 const route = useRoute()
@@ -368,6 +331,114 @@ const watchlist = ref([])
 const estimates = ref({})
 let refreshTimer = null
 let lastPath = ''
+
+// ========== 截图导入 ==========
+const showScreenshotDialog = ref(false)
+const isDragover = ref(false)
+const screenshotPreview = ref(null)
+const screenshotBase64 = ref(null)
+const recognizing = ref(false)
+const screenshotResult = ref(null)
+const batchAdding = ref(false)
+const fileInput = ref(null)
+
+const selectedFundCount = computed(() => {
+  if (!screenshotResult.value) return 0
+  return screenshotResult.value.funds.filter(f => f.selected && f.valid).length
+})
+
+function triggerFileInput() {
+  fileInput.value?.click()
+}
+
+function handleFileSelect(e) {
+  const file = e.target.files[0]
+  if (file) processFile(file)
+}
+
+function handleDrop(e) {
+  isDragover.value = false
+  const file = e.dataTransfer.files[0]
+  if (file) processFile(file)
+}
+
+function processFile(file) {
+  if (!file.type.startsWith('image/')) {
+    ElMessage.error('请上传图片文件')
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.error('图片大小不能超过5MB')
+    return
+  }
+
+  const reader = new FileReader()
+  reader.onload = (e) => {
+    screenshotPreview.value = e.target.result
+    screenshotBase64.value = e.target.result
+  }
+  reader.readAsDataURL(file)
+}
+
+async function recognizeScreenshotAction() {
+  if (!screenshotBase64.value) return
+  recognizing.value = true
+  try {
+    const result = await recognizeScreenshot(screenshotBase64.value)
+    // 为每个基金添加 selected 属性
+    if (result && result.funds) {
+      result.funds = result.funds.map(f => ({ ...f, selected: f.valid }))
+    }
+    screenshotResult.value = result
+  } catch (e) {
+    console.error('截图识别失败:', e)
+    // 显示后端返回的错误信息（如"不是支付宝截图"）
+    const msg = e.response?.data?.message || e.message || '截图识别失败，请稍后重试'
+    ElMessage.error(msg)
+  } finally {
+    recognizing.value = false
+  }
+}
+
+async function batchAddFunds() {
+  if (!screenshotResult.value) return
+  const fundsToAdd = screenshotResult.value.funds.filter(f => f.selected && f.valid)
+  if (fundsToAdd.length === 0) {
+    ElMessage.warning('请选择要添加的基金')
+    return
+  }
+
+  batchAdding.value = true
+  try {
+    const result = await batchAddToWatchlist(fundsToAdd.map(f => ({
+      code: f.code,
+      amount: f.amount || 0
+    })))
+    if (result.successCount > 0) {
+      ElMessage.success(`成功添加 ${result.successCount} 只基金`)
+      showScreenshotDialog.value = false
+      resetScreenshotDialog()
+      fetchWatchlist()
+    }
+    if (result.failCount > 0) {
+      ElMessage.warning(`${result.failCount} 只基金添加失败`)
+    }
+  } catch (e) {
+    console.error('批量添加失败:', e)
+    ElMessage.error('批量添加失败，请稍后重试')
+  } finally {
+    batchAdding.value = false
+  }
+}
+
+function resetScreenshotDialog() {
+  screenshotPreview.value = null
+  screenshotBase64.value = null
+  screenshotResult.value = null
+  recognizing.value = false
+  batchAdding.value = false
+  isDragover.value = false
+}
 
 // ========== 迷你走势图 ==========
 const sparklineRefs = {}
@@ -381,15 +452,23 @@ function setSparklineRef(code, el) {
 
 async function renderSparklines() {
   const { getSparklineData } = await import('@/api/fund')
+  // 并行加载所有 sparkline 数据
+  const codes = watchlist.value.map(f => f.fundCode)
+  const results = await Promise.allSettled(codes.map(code => getSparklineData(code)))
+  const dataMap = {}
+  codes.forEach((code, i) => {
+    if (results[i].status === 'fulfilled' && results[i].value?.length > 0) {
+      dataMap[code] = results[i].value
+    }
+  })
+
   for (const fund of watchlist.value) {
     const code = fund.fundCode
     const container = sparklineRefs[code]
-    if (!container) continue
+    if (!container || !dataMap[code]) continue
 
     try {
-      const data = await getSparklineData(code)
-      if (!data || data.length === 0) continue
-
+      const data = dataMap[code]
       const navValues = data.map(d => Number(d.unitNav))
       const isUp = navValues[navValues.length - 1] >= navValues[0]
 
@@ -534,9 +613,9 @@ const sortOrderClass = computed(() => {
 watch(() => route.path, (newPath, oldPath) => {
   lastPath = oldPath || ''
   if (newPath === '/watchlist' && lastPath !== '/watchlist') {
-    // 从其他页面返回自选页面时，清除缓存并刷新数据
-    import('@/utils/cache').then(({ clearAllCache }) => {
-      clearAllCache()
+    // 从其他页面返回自选页面时，只清除自选相关缓存并刷新数据
+    import('@/utils/cache').then(({ invalidateCacheByPrefix }) => {
+      invalidateCacheByPrefix('/users/watchlist')
       fetchWatchlist()
     })
   }
@@ -549,7 +628,10 @@ const suggestions = ref([])
 // 搜索历史存储对象格式：{ fundCode, fundName }
 const SEARCH_HISTORY_KEY = 'fund_search_history'
 const MAX_HISTORY = 10
-const searchHistory = ref(JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]'))
+// 防御性解析：localStorage 数据可能损坏
+let parsedSearchHistory = []
+try { parsedSearchHistory = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]') } catch (e) { localStorage.removeItem(SEARCH_HISTORY_KEY) }
+const searchHistory = ref(parsedSearchHistory)
 let searchTimer = null
 let blurTimer = null
 let isMouseInSearchArea = false
@@ -722,8 +804,8 @@ function selectSuggestion(item) {
   addToSearchHistory(item)
   showSuggestions.value = false
   searchKeyword.value = ''
-  // 使用 window.location 确保跳转
-  window.location.href = `/funds/${item.fundCode}`
+  // 使用 router.push 进行 SPA 跳转
+  router.push(`/funds/${item.fundCode}`)
 }
 
 /**
@@ -761,33 +843,8 @@ function getFundTypeName(type) {
  */
 async function handleAddToWatchlist(item) {
   try {
-    const { value } = await ElMessageBox.prompt('请输入模拟买入金额', '添加到自选', {
-      confirmButtonText: '确定添加',
-      cancelButtonText: '取消',
-      inputPlaceholder: '例如：10000',
-      inputValidator: (val) => {
-        if (!val || !/^[1-9]\d*(\.\d{1,2})?$/.test(val.trim())) {
-          return '请输入有效的金额（大于0）'
-        }
-        return true
-      }
-    })
-
-    const amount = Number(value.trim())
-    const result = await addToWatchlist(item.fundCode, amount, 'before_15')
-
-    // 构建成功提示
-    let msg = `已添加 ${item.fundName} 到自选`
-    if (result) {
-      if (result.confirmRule) {
-        msg += `，${result.confirmRule}确认`
-      }
-      if (result.fee > 0) {
-        msg += `，申购费 ${result.fee} 元`
-      }
-    }
-    ElMessage.success(msg)
-
+    await addToWatchlist(item.fundCode)
+    ElMessage.success(`已添加 ${item.fundName} 到自选`)
     // 清空搜索并刷新列表
     clearSearch()
     fetchWatchlist()
@@ -796,217 +853,10 @@ async function handleAddToWatchlist(item) {
   }
 }
 
-// 今天的日期，用于判断是否显示日期标签
-const today = new Date().toISOString().split('T')[0]
-
-// ========== 收益日历 ==========
-const calendarYear = ref(new Date().getFullYear())
-const calendarMonth = ref(new Date().getMonth() + 1)
-const calendarDate = ref(`${calendarYear.value}-${String(calendarMonth.value).padStart(2, '0')}`)
-const calendarData = ref({ days: {}, totalProfit: 0, totalProfitRate: 0, yearProfit: 0, yearProfitRate: 0, allTimeProfit: 0, allTimeProfitRate: 0 })
-const weekdays = ['日', '一', '二', '三', '四', '五', '六']
-
-/**
- * 日历日期选择器变更事件
- *
- * <p>用户点击年月后弹出日期选择器，选择后自动刷新日历数据。</p>
- */
-function onCalendarDateChange(val) {
-  if (!val) return
-  const parts = val.split('-')
-  calendarYear.value = parseInt(parts[0])
-  calendarMonth.value = parseInt(parts[1])
-  fetchCalendar()
-}
-
-// 收益视图类型选择（月/年）
-const profitViewType = ref('month')
-
-// 月度汇总
-const monthProfitText = computed(() => {
-  const val = Number(calendarData.value.totalProfit || 0)
-  return (val >= 0 ? '+' : '') + val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-})
-
-const monthProfitRateText = computed(() => {
-  const val = Number(calendarData.value.totalProfitRate || 0)
-  return (val >= 0 ? '+' : '') + val.toFixed(2) + '%'
-})
-
-const monthProfitClass = computed(() => {
-  return Number(calendarData.value.totalProfit || 0) >= 0 ? 'text-rise' : 'text-fall'
-})
-
-// 年度汇总
-const yearProfitText = computed(() => {
-  const val = Number(calendarData.value.yearProfit || 0)
-  return (val >= 0 ? '+' : '') + val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-})
-
-const yearProfitRateText = computed(() => {
-  const val = Number(calendarData.value.yearProfitRate || 0)
-  return (val >= 0 ? '+' : '') + val.toFixed(2) + '%'
-})
-
-const yearProfitClass = computed(() => {
-  return Number(calendarData.value.yearProfit || 0) >= 0 ? 'text-rise' : 'text-fall'
-})
-
-// 投资以来汇总
-const allTimeProfitText = computed(() => {
-  const val = Number(calendarData.value.allTimeProfit || 0)
-  return (val >= 0 ? '+' : '') + val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-})
-
-const allTimeProfitRateText = computed(() => {
-  const val = Number(calendarData.value.allTimeProfitRate || 0)
-  return (val >= 0 ? '+' : '') + val.toFixed(2) + '%'
-})
-
-const allTimeProfitClass = computed(() => {
-  return Number(calendarData.value.allTimeProfit || 0) >= 0 ? 'text-rise' : 'text-fall'
-})
-
-// 当前选择的收益视图
-const currentProfitText = computed(() => {
-  switch (profitViewType.value) {
-    case 'year': return yearProfitText.value
-    case 'allTime': return allTimeProfitText.value
-    default: return monthProfitText.value
-  }
-})
-
-const currentProfitRateText = computed(() => {
-  switch (profitViewType.value) {
-    case 'year': return yearProfitRateText.value
-    case 'allTime': return allTimeProfitRateText.value
-    default: return monthProfitRateText.value
-  }
-})
-
-const currentProfitClass = computed(() => {
-  switch (profitViewType.value) {
-    case 'year': return yearProfitClass.value
-    case 'allTime': return allTimeProfitClass.value
-    default: return monthProfitClass.value
-  }
-})
-
-// 日历单元格
-const calendarCells = computed(() => {
-  const year = calendarYear.value
-  const month = calendarMonth.value
-  const firstDay = new Date(year, month - 1, 1).getDay() // 本月1日是星期几
-  const daysInMonth = new Date(year, month, 0).getDate() // 本月天数
-  const cells = []
-
-  // 前面的空白
-  for (let i = 0; i < firstDay; i++) {
-    cells.push({ day: null, empty: true })
-  }
-
-  // 每一天
-  for (let d = 1; d <= daysInMonth; d++) {
-    const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-    const dayData = calendarData.value.days?.[dateStr]
-    const cell = { day: d, date: dateStr }
-
-    if (dayData && dayData.hasData) {
-      const profit = Number(dayData.profit || 0)
-      const profitRate = Number(dayData.profitRate || 0)
-      cell.profit = profit
-      cell.profitRate = profitRate
-      cell.profitText = (profitRate >= 0 ? '+' : '') + profitRate.toFixed(2) + '%'
-      cell.hasData = true
-    } else {
-      cell.hasData = false
-    }
-
-    cells.push(cell)
-  }
-
-  return cells
-})
-
-function cellClass(cell) {
-  if (cell.empty) return 'empty'
-  if (!cell.hasData) return 'no-data'
-  return cell.profit >= 0 ? 'rise' : 'fall'
-}
-
-async function fetchCalendar() {
-  try {
-    const res = await getWatchlistProfitCalendar(calendarYear.value, calendarMonth.value)
-    if (res) {
-      calendarData.value = res
-    }
-  } catch (e) {
-    console.error('Failed to fetch calendar', e)
-  }
-}
-
-// ========== 汇总计算 ==========
-const totalCurrentValue = computed(() => {
-  let total = 0
-  for (const code of Object.keys(estimates.value)) {
-    const val = estimates.value[code]?.currentValue
-    if (val) total += Number(val)
-  }
-  return total.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-})
-
-const totalDailyReturn = computed(() => {
-  let totalReturn = 0
-  let hasData = false
-  for (const code of Object.keys(estimates.value)) {
-    const dailyReturn = estimates.value[code]?.dailyReturn
-    const currentValue = estimates.value[code]?.currentValue
-    if (dailyReturn != null && currentValue != null) {
-      totalReturn += Number(currentValue) * Number(dailyReturn) / 100
-      hasData = true
-    }
-  }
-  if (!hasData) return '-'
-  return (totalReturn >= 0 ? '+' : '') + totalReturn.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-})
-
-const totalDailyReturnRate = computed(() => {
-  let totalReturn = 0
-  let totalAssets = 0
-  for (const code of Object.keys(estimates.value)) {
-    const dailyReturn = estimates.value[code]?.dailyReturn
-    const currentValue = estimates.value[code]?.currentValue
-    if (dailyReturn != null && currentValue != null) {
-      totalReturn += Number(currentValue) * Number(dailyReturn) / 100
-      totalAssets += Number(currentValue)
-    }
-  }
-  if (totalAssets <= 0) return ''
-  const rate = totalReturn / totalAssets * 100
-  return '(' + (rate >= 0 ? '+' : '') + rate.toFixed(2) + '%)'
-})
-
-const totalDailyReturnClass = computed(() => {
-  let totalReturn = 0
-  for (const code of Object.keys(estimates.value)) {
-    const dailyReturn = estimates.value[code]?.dailyReturn
-    const currentValue = estimates.value[code]?.currentValue
-    if (dailyReturn != null && currentValue != null) {
-      totalReturn += Number(currentValue) * Number(dailyReturn) / 100
-    }
-  }
-  return totalReturn >= 0 ? 'text-rise' : 'text-fall'
-})
-
-const dailyReturnDate = computed(() => {
-  for (const code of Object.keys(estimates.value)) {
-    const dataDate = estimates.value[code]?.dataDate
-    if (dataDate && dataDate !== today) {
-      const d = new Date(dataDate)
-      return `${d.getMonth() + 1}月${d.getDate()}日收益`
-    }
-  }
-  return ''
+// 今天的日期，使用 computed 保证跨午夜自动更新
+const today = computed(() => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 })
 
 // ========== 辅助函数 ==========
@@ -1016,13 +866,13 @@ function getNav(code) {
 
 function getEstimateReturn(code) {
   const val = estimates.value[code]?.dailyReturn
-  if (!val) return '-'
+  if (val == null || val === '') return '-'
   return (Number(val) >= 0 ? '+' : '') + Number(val).toFixed(2) + '%'
 }
 
 function getEstimateClass(code) {
   const val = estimates.value[code]?.dailyReturn
-  if (!val) return ''
+  if (val == null || val === '') return ''
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
 }
 
@@ -1055,56 +905,6 @@ function getPeriodClass(code, period) {
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
 }
 
-// 持仓盈亏
-function getProfitLoss(code) {
-  const val = estimates.value[code]?.profitLoss
-  if (val == null || val === '') return null
-  const num = Number(val)
-  return (num >= 0 ? '+' : '') + num.toFixed(2) + '元'
-}
-
-function getProfitRate(code) {
-  const val = estimates.value[code]?.profitRate
-  if (val == null || val === '') return ''
-  const num = Number(val)
-  return (num >= 0 ? '+' : '') + num.toFixed(2) + '%'
-}
-
-function getProfitClass(code) {
-  const val = estimates.value[code]?.profitLoss
-  if (val == null || val === '') return ''
-  return Number(val) >= 0 ? 'text-rise' : 'text-fall'
-}
-
-// 快速买入
-const buyDialogVisible = ref(false)
-const buyFundCode = ref('')
-const buyFundName = ref('')
-const buyAmount = ref('')
-
-function handleQuickBuy(row) {
-  buyFundCode.value = row.fundCode
-  buyFundName.value = row.fundName
-  buyAmount.value = ''
-  buyDialogVisible.value = true
-}
-
-async function confirmQuickBuy() {
-  if (!buyAmount.value || Number(buyAmount.value) <= 0) {
-    ElMessage.warning('请输入买入金额')
-    return
-  }
-  try {
-    const { buyFund } = await import('@/api/fund')
-    await buyFund(buyFundCode.value, Number(buyAmount.value))
-    ElMessage.success('买入申请已提交')
-    buyDialogVisible.value = false
-    fetchWatchlist()
-  } catch (e) {
-    ElMessage.error('买入失败: ' + (e.message || '未知错误'))
-  }
-}
-
 // ========== 数据获取 ==========
 async function fetchWatchlist() {
   loading.value = true
@@ -1113,7 +913,10 @@ async function fetchWatchlist() {
     watchlist.value = res || []
     // 并行获取估值数据，不等待
     refreshEstimates()
-  } catch (e) { console.error(e) }
+  } catch (e) {
+    console.error(e)
+    ElMessage.error('加载自选列表失败')
+  }
   finally { loading.value = false }
 }
 
@@ -1160,21 +963,40 @@ async function handleExport() {
   }
 }
 
-function startAutoRefresh() {
-  // 数据刷新由后台调度器处理，前端不主动轮询
-}
+let unsubscribeFundList = null
+let unsubscribeFundDetail = null
 
 onMounted(() => {
   fetchWatchlist()
-  fetchCalendar()
   fetchGroups()
-  startAutoRefresh()
   // 预加载热门基金，点击搜索框时立即显示
   preloadHotFunds()
+
+  // 监听WebSocket基金列表更新（自选基金变化时刷新）
+  let refreshDebounceTimer = null
+  unsubscribeFundList = dataUpdateWs.on('fund_list', (data) => {
+    console.log('[Watchlist] 收到基金列表更新通知', data)
+    if (refreshDebounceTimer) clearTimeout(refreshDebounceTimer)
+    refreshDebounceTimer = setTimeout(() => {
+      refreshEstimates()
+    }, 1000)
+  })
+
+  // 监听WebSocket基金详情更新（净值变化时刷新估值）
+  unsubscribeFundDetail = dataUpdateWs.on('fund_detail', (data) => {
+    console.log('[Watchlist] 收到基金详情更新通知', data)
+    refreshEstimates()
+  })
 })
 
+// 清理所有定时器和订阅，防止卸载后回调执行
 onUnmounted(() => {
   if (refreshTimer) clearInterval(refreshTimer)
+  if (searchTimer) clearTimeout(searchTimer)
+  if (blurTimer) clearTimeout(blurTimer)
+  // 取消WebSocket监听
+  if (unsubscribeFundList) unsubscribeFundList()
+  if (unsubscribeFundDetail) unsubscribeFundDetail()
   // 清理迷你走势图
   Object.values(sparklineCharts).forEach(chart => {
     if (chart) chart.dispose()
@@ -1194,28 +1016,17 @@ onUnmounted(() => {
 
 /* 布局 */
 .main-layout {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
   display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-items: flex-start;
-}
-
-.main-left {
-  flex: 1;
-  min-width: 0;
-  overflow-x: visible;
-}
-
-.main-right {
-  width: 320px;
-  flex-shrink: 0;
-  position: sticky;
-  top: 76px;
 }
 
 /* ========== 搜索区域 ========== */
 .search-card {
-  margin-bottom: 12px;
-  padding: 12px 16px;
+  padding: 14px 18px;
   position: relative;
   z-index: 100;
   overflow: visible !important;
@@ -1500,13 +1311,15 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.06));
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .header-left h3 {
@@ -1517,75 +1330,32 @@ onUnmounted(() => {
 }
 
 .count-text {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text-secondary);
-  background: rgba(255, 255, 255, 0.04);
-  padding: 2px 8px;
-  border-radius: 4px;
+  background: var(--tint-06, rgba(255,255,255,0.04));
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-weight: 500;
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .refresh-btn {
   font-size: 12px;
 }
 
-/* 盈亏汇总 */
-.summary-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  margin-bottom: 12px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-}
-
-.summary-left,
-.summary-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.summary-label {
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.summary-value {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
-.summary-profit {
-  font-size: 16px;
-  font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
-.summary-date {
-  font-size: 11px;
-  color: var(--text-secondary);
-  background: rgba(79, 142, 255, 0.1);
-  padding: 2px 6px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
 /* Fund Table */
 .fund-table {
   --el-table-border-color: var(--border-color);
-  --el-table-header-bg-color: rgba(255, 255, 255, 0.02);
-  --el-table-row-hover-bg-color: rgba(255, 255, 255, 0.04);
+  --el-table-header-bg-color: var(--tint-03, rgba(255,255,255,0.02));
+  --el-table-row-hover-bg-color: var(--tint-04, rgba(255,255,255,0.04));
   max-height: none !important;
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 /* 表格容器 */
@@ -1598,54 +1368,60 @@ onUnmounted(() => {
 }
 
 /* 表格外层容器横向滚动（排除搜索卡片） */
-.watchlist-page .main-left .card.dark-card:not(.search-card) {
+.watchlist-page .card.dark-card:not(.search-card) {
   overflow-x: auto !important;
   overflow-y: visible !important;
 }
 
-.watchlist-page .main-left .card.dark-card:not(.search-card)::-webkit-scrollbar {
+.watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar {
   height: 10px;
 }
 
-.watchlist-page .main-left .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb {
+.watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb {
   background: rgba(255,255,255,0.25);
   border-radius: 5px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-.watchlist-page .main-left .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb:hover {
+.watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb:hover {
   background: rgba(255,255,255,0.4);
   background-clip: content-box;
 }
 
-.watchlist-page .main-left .card.dark-card:not(.search-card)::-webkit-scrollbar-track {
+.watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-track {
   background: rgba(255,255,255,0.05);
   border-radius: 5px;
 }
 
 .fund-table :deep(.el-table__header th) {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  padding: 6px 0;
-  background: rgba(255, 255, 255, 0.02);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary, #8b8b9e);
+  padding: 12px 8px;
+  background: var(--tint-03, rgba(255,255,255,0.02));
+  border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.06));
 }
 
 .fund-table :deep(.el-table__body td) {
-  font-size: 12px;
-  padding: 4px 0;
+  font-size: 14px;
+  padding: 14px 8px;
+  border-bottom: 1px solid var(--tint-03, rgba(255,255,255,0.03));
+}
+
+.fund-table :deep(.el-table__row) {
+  transition: background 0.15s ease;
 }
 
 .fund-code {
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--accent-blue, #4f8eff);
 }
 
 .fund-name-link {
   font-weight: 500;
-  font-size: 13px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -1709,20 +1485,21 @@ onUnmounted(() => {
 }
 
 .return-value {
-  font-weight: 600;
+  font-weight: 700;
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .status-tag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
   font-size: 10px;
   font-weight: 600;
+  margin-left: 4px;
 }
 
 .status-tag.estimate {
@@ -1747,7 +1524,7 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--text-primary);
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .col-header {
@@ -1797,20 +1574,7 @@ onUnmounted(() => {
   padding: 2px 4px;
 }
 
-.action-btn {
-  background: rgba(79, 142, 255, 0.15) !important;
-  border: 1px solid rgba(79, 142, 255, 0.3) !important;
-  color: #4f8eff !important;
-  font-weight: 500;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.action-btn:hover {
-  background: rgba(79, 142, 255, 0.25) !important;
-  border-color: rgba(79, 142, 255, 0.5) !important;
-  transform: translateY(-1px);
-}
+/* action-btn styles are now in main.scss */
 
 .action-btn.danger {
   background: rgba(245, 34, 45, 0.15) !important;
@@ -1826,67 +1590,8 @@ onUnmounted(() => {
 /* 多周期涨幅 */
 .period-value {
   font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* 持仓盈亏 */
-.profit-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-}
-
-.profit-value {
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.profit-rate {
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 11px;
-  opacity: 0.8;
-}
-
-/* 买入按钮 */
-.buy-btn {
-  background: rgba(245, 34, 45, 0.15) !important;
-  border: 1px solid rgba(245, 34, 45, 0.3) !important;
-  color: #f5222d !important;
-}
-
-.buy-btn:hover {
-  background: rgba(245, 34, 45, 0.25) !important;
-  border-color: rgba(245, 34, 45, 0.5) !important;
-}
-
-/* 买入对话框 */
-.buy-dialog-content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.buy-fund-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px;
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 8px;
-}
-
-.buy-fund-code {
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.buy-fund-name {
   font-size: 14px;
-  color: var(--text-primary);
+  font-weight: 700;
 }
 
 /* 基金名称单元格 */
@@ -1907,224 +1612,6 @@ onUnmounted(() => {
   width: 60px;
   height: 24px;
   flex-shrink: 0;
-}
-
-/* ========== 收益日历 ========== */
-.calendar-card {
-  padding: 16px;
-}
-
-.calendar-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-
-.calendar-date-picker {
-  width: 200px;
-}
-
-.calendar-date-picker :deep(.el-input__wrapper) {
-  background: var(--border-primary, var(--tint-04));
-  border: none;
-  box-shadow: none;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-}
-
-.calendar-date-picker :deep(.el-input) {
-  display: flex;
-  flex: 1;
-}
-
-.calendar-date-picker :deep(.el-input__inner) {
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 15px;
-  text-align: center;
-  flex: 1;
-  padding: 0;
-}
-
-.calendar-date-picker :deep(.el-input__prefix) {
-  position: static;
-  margin-right: 8px;
-}
-
-.calendar-date-picker :deep(.el-input__suffix) {
-  position: static;
-  margin-left: 8px;
-}
-
-/* 月度汇总 */
-.calendar-summary {
-  display: flex;
-  justify-content: space-around;
-  align-items: center;
-  padding: 10px 0;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
-  gap: 8px;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.profit-type-select {
-  width: 100px;
-}
-
-.profit-type-select :deep(.el-input__wrapper) {
-  background: rgba(79, 142, 255, 0.1);
-  border: 1px solid rgba(79, 142, 255, 0.3);
-  box-shadow: none;
-}
-
-.profit-type-select :deep(.el-input__inner) {
-  color: #4f8eff;
-  font-weight: 600;
-  font-size: 13px;
-  text-align: center;
-}
-
-.summary-item .summary-label {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.summary-amount {
-  font-size: 15px;
-  font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
-.summary-rate {
-  font-size: 14px;
-  font-weight: 600;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-
-/* 星期标题 */
-.calendar-weekdays {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-  margin-bottom: 4px;
-}
-
-.weekday {
-  text-align: center;
-  font-size: 11px;
-  color: var(--text-secondary);
-  padding: 4px 0;
-  font-weight: 500;
-}
-
-/* 日历网格 */
-.calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-}
-
-.calendar-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 2px;
-  border-radius: 4px;
-  min-height: 44px;
-  transition: all 0.2s;
-}
-
-.calendar-cell.empty {
-  background: transparent;
-}
-
-.calendar-cell.no-data {
-  background: rgba(255, 255, 255, 0.01);
-}
-
-.calendar-cell.rise {
-  background: rgba(245, 34, 45, 0.08);
-}
-
-.calendar-cell.fall {
-  background: rgba(82, 196, 26, 0.08);
-}
-
-.cell-day {
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-weight: 500;
-  line-height: 1;
-}
-
-.calendar-cell.rise .cell-day {
-  color: #f5222d;
-}
-
-.calendar-cell.fall .cell-day {
-  color: #52c41a;
-}
-
-.cell-profit {
-  font-size: 9px;
-  font-weight: 600;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  line-height: 1;
-  margin-top: 2px;
-}
-
-.calendar-cell.rise .cell-profit {
-  color: #f5222d;
-}
-
-.calendar-cell.fall .cell-profit {
-  color: #52c41a;
-}
-
-/* 图例 */
-.calendar-legend {
-  display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border-color);
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.legend-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
-.legend-dot.rise {
-  background: rgba(245, 34, 45, 0.3);
-}
-
-.legend-dot.fall {
-  background: rgba(82, 196, 26, 0.3);
-}
-
-.legend-dot.none {
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .text-rise {
@@ -2227,10 +1714,188 @@ onUnmounted(() => {
   gap: 8px;
 }
 
-/* 响应式 */
-@media (max-width: 1200px) {
-  .main-right {
-    display: none;
-  }
+/* 截图导入按钮 */
+.screenshot-btn {
+  background: rgba(168, 85, 247, 0.15) !important;
+  border: 1px solid rgba(168, 85, 247, 0.3) !important;
+  color: #a855f7 !important;
 }
+
+.screenshot-btn:hover {
+  background: rgba(168, 85, 247, 0.25) !important;
+}
+
+/* 截图导入对话框 */
+.screenshot-dialog {
+  min-height: 200px;
+}
+
+.upload-area {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.upload-dropzone {
+  border: 2px dashed var(--border-color);
+  border-radius: 12px;
+  padding: 40px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone.is-dragover {
+  border-color: #a855f7;
+  background: rgba(168, 85, 247, 0.05);
+}
+
+.upload-icon {
+  font-size: 48px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.upload-text {
+  font-size: 16px;
+  color: var(--text-primary);
+  margin: 0 0 8px 0;
+}
+
+.upload-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.preview-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.preview-image {
+  max-width: 100%;
+  max-height: 300px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.recognize-btn {
+  width: 200px;
+}
+
+/* 识别结果 */
+.result-area {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.result-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.empty-result {
+  text-align: center;
+  padding: 40px 20px;
+}
+
+.empty-result p {
+  color: var(--text-primary);
+  margin: 0 0 8px 0;
+}
+
+.empty-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.fund-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.fund-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-color);
+}
+
+.fund-item.is-invalid {
+  opacity: 0.6;
+}
+
+.fund-info {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fund-code {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.fund-name {
+  font-size: 14px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fund-type {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--tint-04);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.fund-amount {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.fund-invalid {
+  font-size: 12px;
+  color: var(--danger-color);
+}
+
+.result-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.selected-count {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
 </style>

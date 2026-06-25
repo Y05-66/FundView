@@ -1,4 +1,4 @@
-const { get, post, put, del, removeCache } = require('./request')
+const { get, post, put, del, removeCache, request } = require('./request')
 
 /**
  * 小程序 API 模块
@@ -486,7 +486,7 @@ function getTopHoldings(limit) {
  * @returns {Promise<Object>} 诊断结果
  */
 function getFundDiagnosis(code) {
-  return get('/analysis/' + code + '/batch', {}, { timeout: 60000 })
+  return get('/analysis/' + code + '/batch', {}, true, { timeout: 60000 })
 }
 
 // ========== 市场温度计 ==========
@@ -621,7 +621,7 @@ function getWatchlistGroups() {
  * @returns {Promise<Object>} 创建结果
  */
 function createWatchlistGroup(groupName) {
-  return post('/users/watchlist/groups', null, { groupName: groupName })
+  return post('/users/watchlist/groups', { groupName: groupName })
 }
 
 /**
@@ -643,6 +643,69 @@ function deleteWatchlistGroup(groupId) {
  */
 function moveFundToGroup(code, groupId) {
   return put('/users/watchlist/' + code + '/group', null, { groupId: groupId })
+}
+
+// ========== 模拟交易 ==========
+
+function getSimAccount() {
+  return get('/simulation/account')
+}
+
+function createSimAccount() {
+  return post('/simulation/account')
+}
+
+function simBuy(fundCode, amount) {
+  return post('/simulation/buy', { fundCode, amount })
+}
+
+function simSell(fundCode, shares) {
+  return post('/simulation/sell', { fundCode, shares })
+}
+
+function getSimTrades(params) {
+  return get('/simulation/trades', params)
+}
+
+function getSimPositions() {
+  return get('/simulation/positions')
+}
+
+function getSimEquityCurve(days) {
+  return get('/simulation/equity-curve', { days: days || 180 })
+}
+
+function getSimReport() {
+  return get('/simulation/report')
+}
+
+function resetSimAccount() {
+  return post('/simulation/reset')
+}
+
+/**
+ * 获取模拟交易收益日历
+ *
+ * @param {number} year - 年份
+ * @param {number} month - 月份
+ * @returns {Promise<Object>} 日历数据
+ */
+function getSimProfitCalendar(year, month) {
+  return get('/simulation/profit-calendar', { year, month })
+}
+
+// ========== 行业轮动 ==========
+
+function getSectorRotation(params) {
+  return get('/market/sector-rotation', params)
+}
+
+function getSectorFlow(params) {
+  return get('/market/sector-flow', params)
+}
+
+function getSectorHeatmap(params) {
+  return get('/market/sector-heatmap', params)
 }
 
 module.exports = {
@@ -668,5 +731,7 @@ module.exports = {
   getUserAlerts, createAlert, updateAlert, deleteAlert, getAlertLogs,
   getPercentile, getSimilarFunds, getBenchmarkComparison,
   getPortfolioRisk, getPortfolioOverlap,
-  getWatchlistGroups, createWatchlistGroup, deleteWatchlistGroup, moveFundToGroup
+  getWatchlistGroups, createWatchlistGroup, deleteWatchlistGroup, moveFundToGroup,
+  getSimAccount, createSimAccount, simBuy, simSell, getSimTrades, getSimPositions, getSimEquityCurve, getSimProfitCalendar, getSimReport, resetSimAccount,
+  getSectorRotation, getSectorFlow, getSectorHeatmap
 }

@@ -1,3 +1,12 @@
+<!--
+  MarketThermometer - 市场温度计页面，综合评估市场冷热程度
+
+  主要功能：
+  - PE百分位估值（沪深300等宽基指数历史分位）
+  - 股债利差（风险溢价）指标，市场情绪综合评分
+  - 温度值可视化（冷/适中/热），投资建议参考
+  - 数据来源：GET /api/v1/market/thermometer
+-->
 <template>
   <div class="page-container thermometer-page">
     <div class="card dark-card">
@@ -102,7 +111,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { Refresh, InfoFilled, DataLine, TrendCharts, Opportunity, PieChart } from '@element-plus/icons-vue'
 import api from '@/api/index'
 

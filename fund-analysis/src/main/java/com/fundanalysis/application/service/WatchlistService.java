@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -479,9 +480,15 @@ public class WatchlistService {
 
         // 对于今天的总资产，使用绝对最新净值（与自选页面一致）
         // 因为美股基金的净值日期可能滞后，需要用最新可用净值
+        List<String> allFundCodes = watchlist.stream().map(UserWatchlistEntity::getFundCode).toList();
+        Map<String, FundNavDto> latestNavMap = new java.util.HashMap<>();
+        for (FundNavDto dto : fundDataService.getLatestNavs(allFundCodes)) {
+            latestNavMap.put(dto.getFundCode(), dto);
+        }
+
         BigDecimal todayTotalAsset = BigDecimal.ZERO;
         for (UserWatchlistEntity item : watchlist) {
-            FundNavDto latestNavDto = fundDataService.getLatestNav(item.getFundCode());
+            FundNavDto latestNavDto = latestNavMap.get(item.getFundCode());
             BigDecimal latestNav = latestNavDto != null ? latestNavDto.getUnitNav() : null;
             if (latestNav != null && item.getPurchaseNav().compareTo(BigDecimal.ZERO) > 0) {
                 BigDecimal asset = item.getPurchaseAmount()
@@ -536,8 +543,8 @@ public class WatchlistService {
         for (UserWatchlistEntity item : watchlist) {
             BigDecimal dailyReturn = todayReturnMap.get(item.getFundCode());
             if (dailyReturn == null) continue;
-            // 当前净值 = 最新净值（与自选接口 getWatchlistEstimates 一致）
-            FundNavDto latestNavDto = fundDataService.getLatestNav(item.getFundCode());
+            // 使用批量查询结果获取最新净值
+            FundNavDto latestNavDto = latestNavMap.get(item.getFundCode());
             BigDecimal latestNav = latestNavDto != null ? latestNavDto.getUnitNav() : null;
             if (latestNav == null || item.getPurchaseNav().compareTo(BigDecimal.ZERO) <= 0) continue;
             // 当前市值 = 购买金额 × 最新净值 / 购买净值
@@ -612,7 +619,9 @@ public class WatchlistService {
         BigDecimal yearCurrentValue = BigDecimal.ZERO;
         BigDecimal yearStartValue = BigDecimal.ZERO;
 
-        // 查询每只基金的最新净值和年初净值
+        // 批量获取每只基金的最新净值和年初净值（避免 N+1 查询）
+        Map<String, FundNavDto> yearStartNavMap = fundDataService.getNavBeforeDate(allFundCodes, yearStartDate);
+
         for (UserWatchlistEntity item : watchlist) {
             BigDecimal purchaseAmount = item.getPurchaseAmount();
             BigDecimal purchaseNav = item.getPurchaseNav();
@@ -622,19 +631,14 @@ public class WatchlistService {
                 continue;
             }
 
-            // 获取最新净值（包含估值数据，QDII基金实际数据有延迟）
-            FundNavEntity latestNavEntity = fundNavMapper.selectOne(
-                    new QueryWrapper<FundNavEntity>()
-                            .eq("fund_code", item.getFundCode())
-                            .isNotNull("unit_nav")
-                            .orderByDesc("nav_date")
-                            .last("LIMIT 1"));
+            // 使用批量查询结果获取最新净值
+            FundNavDto latestNavDto = latestNavMap.get(item.getFundCode());
+            BigDecimal latestNav = latestNavDto != null ? latestNavDto.getUnitNav() : null;
 
-            if (latestNavEntity != null && latestNavEntity.getUnitNav() != null
-                    && latestNavEntity.getUnitNav().compareTo(BigDecimal.ZERO) > 0) {
+            if (latestNav != null && latestNav.compareTo(BigDecimal.ZERO) > 0) {
                 // 当前市值
                 BigDecimal currentValue = purchaseAmount
-                        .multiply(latestNavEntity.getUnitNav())
+                        .multiply(latestNav)
                         .divide(purchaseNav, 2, RoundingMode.HALF_UP);
                 yearCurrentValue = yearCurrentValue.add(currentValue);
 
@@ -642,28 +646,19 @@ public class WatchlistService {
                 boolean purchasedBeforeYearStart = purchaseDate != null && purchaseDate.isBefore(yearStartDate);
 
                 if (purchasedBeforeYearStart) {
-                    // 如果年初之前就持有了，需要获取年初的净值来计算年初市值
-                    FundNavEntity yearStartNavEntity = fundNavMapper.selectOne(
-                            new QueryWrapper<FundNavEntity>()
-                                    .eq("fund_code", item.getFundCode())
-                                    .isNotNull("unit_nav")
-                                    .ge("nav_date", yearStartDate.minusDays(7))
-                                    .le("nav_date", yearStartDate)
-                                    .orderByDesc("nav_date")
-                                    .last("LIMIT 1"));
+                    // 使用批量查询结果获取年初净值
+                    FundNavDto yearStartNavDto = yearStartNavMap.get(item.getFundCode());
+                    BigDecimal yearStartNav = yearStartNavDto != null ? yearStartNavDto.getUnitNav() : null;
 
-                    if (yearStartNavEntity != null && yearStartNavEntity.getUnitNav() != null
-                            && yearStartNavEntity.getUnitNav().compareTo(BigDecimal.ZERO) > 0) {
+                    if (yearStartNav != null && yearStartNav.compareTo(BigDecimal.ZERO) > 0) {
                         BigDecimal startValue = purchaseAmount
-                                .multiply(yearStartNavEntity.getUnitNav())
+                                .multiply(yearStartNav)
                                 .divide(purchaseNav, 2, RoundingMode.HALF_UP);
                         yearStartValue = yearStartValue.add(startValue);
                     } else {
-                        // 如果找不到年初净值，使用购买金额
                         yearStartValue = yearStartValue.add(purchaseAmount);
                     }
                 } else {
-                    // 如果是年内买入的，年初市值等于购买金额
                     yearStartValue = yearStartValue.add(purchaseAmount);
                 }
             }
@@ -684,7 +679,7 @@ public class WatchlistService {
         BigDecimal totalPurchaseAmount = BigDecimal.ZERO;
         BigDecimal totalCurrentValue = BigDecimal.ZERO;
 
-        // 查询每只基金的最新净值
+        // 使用批量查询结果获取最新净值（已在上面获取 latestNavMap）
         for (UserWatchlistEntity item : watchlist) {
             BigDecimal purchaseAmount = item.getPurchaseAmount();
             BigDecimal purchaseNav = item.getPurchaseNav();
@@ -695,24 +690,16 @@ public class WatchlistService {
 
             totalPurchaseAmount = totalPurchaseAmount.add(purchaseAmount);
 
-            // 查询该基金最新的净值（包含估值数据，QDII基金实际数据有延迟）
-            FundNavEntity latestNavEntity = fundNavMapper.selectOne(
-                    new QueryWrapper<FundNavEntity>()
-                            .eq("fund_code", item.getFundCode())
-                            .isNotNull("unit_nav")
-                            .orderByDesc("nav_date")
-                            .last("LIMIT 1"));
+            // 使用批量查询结果
+            FundNavDto latestNavDto = latestNavMap.get(item.getFundCode());
+            BigDecimal latestNav = latestNavDto != null ? latestNavDto.getUnitNav() : null;
 
-            if (latestNavEntity != null && latestNavEntity.getUnitNav() != null
-                    && latestNavEntity.getUnitNav().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal latestNav = latestNavEntity.getUnitNav();
-                // 当前市值 = 购买金额 × (最新净值 / 购买净值)
+            if (latestNav != null && latestNav.compareTo(BigDecimal.ZERO) > 0) {
                 BigDecimal currentValue = purchaseAmount
                         .multiply(latestNav)
                         .divide(purchaseNav, 2, RoundingMode.HALF_UP);
                 totalCurrentValue = totalCurrentValue.add(currentValue);
             } else {
-                // 如果没有最新净值，使用购买金额作为当前市值
                 totalCurrentValue = totalCurrentValue.add(purchaseAmount);
             }
         }
@@ -835,6 +822,7 @@ public class WatchlistService {
      * @param today 今天的日期
      * @return 执行的定投数量
      */
+    @Transactional
     public int executeDailyAutoInvest(LocalDate today) {
         // 查询所有开启定投的自选记录
         List<UserWatchlistEntity> autoInvestItems = watchlistMapper.selectList(
@@ -991,10 +979,9 @@ public class WatchlistService {
                         .multiply(todayNavValue)
                         .divide(purchaseNav, 2, RoundingMode.HALF_UP);
 
-                // 更新自选记录
+                // 更新自选记录（purchaseNav 保持原始买入净值不变）
                 BigDecimal oldAmount = item.getPurchaseAmount();
                 item.setPurchaseAmount(newAmount);
-                item.setPurchaseNav(todayNavValue);
                 item.setPurchaseDate(tradeDate);
                 watchlistMapper.updateById(item);
 

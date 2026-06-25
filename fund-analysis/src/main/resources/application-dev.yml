@@ -10,7 +10,6 @@ spring:
       idle-timeout: 60000
       max-lifetime: 1800000
       connection-timeout: 5000
-      connection-test-query: SELECT 1
       validation-timeout: 3000
       leak-detection-threshold: 60000
   flyway:
@@ -20,9 +19,9 @@ spring:
     validate-on-migrate: true
   data:
     redis:
-      host: localhost
-      port: 6379
-      database: 0
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
       timeout: 5000ms
 
 logging:
@@ -42,10 +41,14 @@ file:
     # 最大文件大小 5MB
     max-size: 5242880
 
+# JWT 开发环境默认密钥（生产环境必须通过 JWT_SECRET 环境变量设置）
+jwt:
+  secret: ${JWT_SECRET:fund-analysis-system-jwt-secret-key-2026-change-in-production}
+
 # AI 助手配置
 ai:
   provider: dashscope
-  api-key: ${DASHSCOPE_API_KEY}
+  api-key: ${DASHSCOPE_API_KEY:not-set}
   model: qwen-turbo
   # 备选模型列表（按优先级排列，主模型额度用完后自动切换）
   fallback-models: qwen-plus,qwen-long,qwen-turbo-latest

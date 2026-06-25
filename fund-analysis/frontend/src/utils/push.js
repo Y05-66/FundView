@@ -136,7 +136,7 @@ export function sendFundNotification(fund, change) {
     tag: `fund-${fund.fundCode}`,
     onClick: () => {
       // 跳转到基金详情页
-      window.location.hash = `#/funds/${fund.fundCode}`
+      window.location.href = `/funds/${fund.fundCode}`
     }
   })
 }

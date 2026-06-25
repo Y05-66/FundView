@@ -1,3 +1,16 @@
+<!--
+  ManagerCompare - 基金经理对比分析页面
+
+  主要功能：
+  - 多经理基本信息对比（任职年限、管理规模、从业经历）
+  - 业绩指标对比（年化收益、波动率、最大回撤、夏普比率）
+  - 旗下基金业绩对比
+  - 风险收益散点图
+  - 雷达图多维度对比
+
+  路由：/manager/compare?ids=1,2,3
+  参数：ids - 逗号分隔的经理 ID 列表
+-->
 <template>
   <div class="page-container manager-compare-page">
     <div class="card dark-card">
@@ -67,7 +80,7 @@
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { compareManagers } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 /**

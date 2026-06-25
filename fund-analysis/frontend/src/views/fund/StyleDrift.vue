@@ -1,3 +1,16 @@
+<!--
+  StyleDrift - 基金风格漂移检测页面
+
+  主要功能：
+  - 晨星风格箱（3x3 网格：大盘/中盘/小盘 x 价值/混合/成长）
+  - 漂移指数仪表盘（ECharts gauge，0-1 区间，绿/黄/红三色指示）
+  - 漂移趋势折线图（按时间正序展示漂移指数变化，含稳定/显著阈值线）
+  - 漂移历史记录表格（日期、漂移指数、风格变化、漂移方向、说明）
+  - 分析结论（根据漂移程度给出文字分析和投资建议）
+  - 手动触发风格漂移检测
+
+  路由：/funds/:code/style-drift
+-->
 <template>
   <div class="page-container style-drift-page">
     <div class="card dark-card">
@@ -161,7 +174,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getStyleDriftHistory, detectStyleDrift, getFundDetail } from '@/api/fund'
-import * as echarts from 'echarts'
+import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Refresh } from '@element-plus/icons-vue'
 

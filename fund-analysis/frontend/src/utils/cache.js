@@ -20,7 +20,7 @@ const CACHE_TTL = {
   fundList: 30 * 1000,        // 基金列表: 30秒
   fundDetail: 60 * 1000,      // 基金详情: 60秒
   rankings: 30 * 1000,        // 排行榜: 30秒
-  sectors: 30 * 1000,         // 板块数据: 30秒
+  sectors: 5 * 60 * 1000,     // 板块数据: 5分钟 (行业轮动等)
   marketIndex: 5 * 1000,      // 市场指数: 5秒 (后端每5秒刷新)
   analysis: 120 * 1000,       // 分析数据: 2分钟
   healthScore: 300 * 1000,    // 健康评分: 5分钟
@@ -43,7 +43,11 @@ function getCacheKey(url, params = {}) {
   const sortedParams = Object.keys(params)
     .sort()
     .filter(key => params[key] !== undefined && params[key] !== null)
-    .map(key => `${key}=${params[key]}`)
+    .map(key => {
+      const val = params[key]
+      const str = typeof val === 'object' ? JSON.stringify(val) : String(val)
+      return `${key}=${str}`
+    })
     .join('&')
 
   return CACHE_PREFIX + url + (sortedParams ? '?' + sortedParams : '')
@@ -56,7 +60,11 @@ function getCacheType(url) {
   if (url.includes('/funds/') && url.includes('/nav')) return 'fundDetail'
   if (url.includes('/funds') && !url.includes('/funds/')) return 'fundList'
   if (url.includes('/rankings')) return 'rankings'
+  if (url.includes('/sector-rotation') || url.includes('/sector-flow') || url.includes('/sector-heatmap')) return 'sectors'
   if (url.includes('/sectors')) return 'sectors'
+  if (url.includes('/market/indices')) return 'marketIndex'
+  if (url.includes('/market/commodities')) return 'marketIndex'
+  if (url.includes('/market/top-holdings')) return 'fundList'
   if (url.includes('/market')) return 'marketIndex'
   if (url.includes('/analysis') || url.includes('/performance') || url.includes('/risk')) return 'analysis'
   if (url.includes('/health')) return 'healthScore'
@@ -100,9 +108,7 @@ export function getCache(url, params = {}) {
       return null
     }
 
-    // 更新访问时间（LRU）
-    const updatedEntry = { data, timestamp, lastAccess: now }
-    sessionStorage.setItem(key, JSON.stringify(updatedEntry))
+    // LRU eviction uses original timestamp (no write-on-read overhead)
 
     stats.hits++
     return data
@@ -210,6 +216,21 @@ function evictLRU() {
 export function invalidateCache(url, params = {}) {
   const key = getCacheKey(url, params)
   sessionStorage.removeItem(key)
+}
+
+/**
+ * 按 URL 前缀清除所有匹配的缓存
+ * @param {string} urlPrefix - URL 前缀，如 '/rankings/hot'
+ */
+export function invalidateCacheByPrefix(urlPrefix) {
+  const keysToRemove = []
+  for (let i = 0; i < sessionStorage.length; i++) {
+    const key = sessionStorage.key(i)
+    if (key.startsWith(CACHE_PREFIX) && key.includes(urlPrefix)) {
+      keysToRemove.push(key)
+    }
+  }
+  keysToRemove.forEach(key => sessionStorage.removeItem(key))
 }
 
 /**

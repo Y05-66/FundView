@@ -1,3 +1,15 @@
+/**
+ * 大宗商品行情页面
+ *
+ * 展示全球主要大宗商品实时价格行情，支持按品类筛选和自动刷新。
+ *
+ * 主要功能：
+ * - 大宗商品实时价格列表展示
+ * - 品类筛选（贵金属/能源/有色金属/农产品/其他）
+ * - 5 秒自动刷新实时行情数据
+ * - 下拉刷新
+ * - 涨跌幅和涨跌额格式化显示
+ */
 const { getCommodities } = require('../../utils/api')
 const { formatMoney, formatChange, formatAmt } = require('../../utils/format')
 const themeBehavior = require('../../utils/theme-behavior')
@@ -26,6 +38,7 @@ Page({
   },
 
   onShow() {
+    clearInterval(this.refreshTimer)
     this.refreshTimer = setInterval(() => this.fetchData(), 5000)
   },
 

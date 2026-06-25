@@ -7,6 +7,7 @@ import com.fundanalysis.api.dto.FundInfoDto;
 import com.fundanalysis.api.dto.FundNavDto;
 import com.fundanalysis.api.dto.PageResult;
 import com.fundanalysis.application.port.FundDataSourcePort;
+import com.fundanalysis.common.util.RedisCacheService;
 import com.fundanalysis.common.util.TradingDayUtil;
 import com.fundanalysis.domain.model.FundInfo;
 import com.fundanalysis.domain.model.FundNav;
@@ -73,6 +74,8 @@ public class FundDataService {
     private final TradingDayUtil tradingDayUtil;
     /** 基金投资区域分析服务 */
     private final FundMarketRegionService fundMarketRegionService;
+    /** Redis 缓存服务 */
+    private final RedisCacheService redisCacheService;
 
     /**
      * 分页查询基金列表（默认按日涨幅降序排列）
@@ -172,12 +175,12 @@ public class FundDataService {
                     keywordTokens = Arrays.asList("美股", "美国", "纳斯达克", "标普");
                     total = fundInfoMapper.countFunds(queryFundType, queryKeyword, keywordTokens);
                     records = fundInfoMapper.selectFundsSortedByDailyReturn(
-                            sortDate, estimateFlag, queryFundType, queryKeyword, keywordTokens, offset, size);
+                            sortDate, estimateFlag, queryFundType, queryKeyword, keywordTokens, offset, size, sortOrder);
                 }
             } else {
                 total = fundInfoMapper.countFunds(queryFundType, queryKeyword, keywordTokens);
                 records = fundInfoMapper.selectFundsSortedByDailyReturn(
-                        sortDate, estimateFlag, queryFundType, queryKeyword, keywordTokens, offset, size);
+                        sortDate, estimateFlag, queryFundType, queryKeyword, keywordTokens, offset, size, sortOrder);
             }
         } else {
             // 非 daily_return 排序：使用标准查询
@@ -241,11 +244,7 @@ public class FundDataService {
             total = result.getTotal();
         }
 
-        // SQL 查询默认按 daily_return DESC 排序，
-        // 当前端请求升序排列时，在内存中反转结果列表
-        if (sortByDailyReturn && "asc".equalsIgnoreCase(sortOrder)) {
-            java.util.Collections.reverse(records);
-        }
+        // 排序已在 SQL 查询中处理（selectFundsSortedByDailyReturn 支持 asc/desc）
 
         List<String> fundCodes = records.stream()
                 .map(FundInfoEntity::getFundCode)
@@ -258,23 +257,17 @@ public class FundDataService {
         // 批量获取每只基金的最新净值（避免N+1查询）
         Map<String, BigDecimal> latestNavMap = new java.util.HashMap<>();
         if (!fundCodes.isEmpty()) {
-            // 使用子查询获取每只基金的最新净值
-            // 构建参数化的 IN 子句
-            String inClause = fundCodes.stream()
-                    .map(code -> "'" + code.replace("'", "''") + "'")
-                    .collect(java.util.stream.Collectors.joining(","));
-            List<Map<String, Object>> navResults = fundNavMapper.selectMaps(
+            // 获取每只基金的最新净值（按日期降序，Java 端去重取每只基金第一条）
+            List<FundNavEntity> navResults = fundNavMapper.selectList(
                     new QueryWrapper<FundNavEntity>()
                             .select("fund_code", "unit_nav")
                             .in("fund_code", fundCodes)
                             .isNotNull("unit_nav")
-                            .apply("(fund_code, nav_date) IN (SELECT fund_code, MAX(nav_date) FROM fund_nav WHERE fund_code IN (" +
-                                    inClause + ") AND unit_nav IS NOT NULL GROUP BY fund_code)"));
-            for (Map<String, Object> row : navResults) {
-                String code = (String) row.get("fund_code");
-                Object nav = row.get("unit_nav");
-                if (code != null && nav != null) {
-                    latestNavMap.put(code, new java.math.BigDecimal(nav.toString()));
+                            .orderByDesc("nav_date"));
+            Set<String> seen = new java.util.HashSet<>();
+            for (FundNavEntity row : navResults) {
+                if (row.getFundCode() != null && row.getUnitNav() != null && seen.add(row.getFundCode())) {
+                    latestNavMap.put(row.getFundCode(), row.getUnitNav());
                 }
             }
         }
@@ -283,17 +276,19 @@ public class FundDataService {
         LocalDate today = LocalDate.now();
         LocalDate dataDate = tradingDayUtil.isTradingDay(today) ? today : tradingDayUtil.getPreviousTradingDay(today);
 
-        // 批量计算近1月和近1年收益
+        // 批量计算近1周、近1月和近1年收益
+        Map<String, BigDecimal> return1wMap = new java.util.HashMap<>();
         Map<String, BigDecimal> return1mMap = new java.util.HashMap<>();
         Map<String, BigDecimal> return1yMap = new java.util.HashMap<>();
         if (!fundCodes.isEmpty()) {
-            fetchPeriodReturns(fundCodes, return1mMap, return1yMap);
+            fetchPeriodReturns(fundCodes, return1wMap, return1mMap, return1yMap);
         }
 
         List<FundInfoDto> dtos = records.stream()
                 .map(e -> {
                     FundInfoDto dto = toDto(converter.toDomain(e));
                     dto.setDailyReturn(dailyReturnMap.get(e.getFundCode()));
+                    dto.setReturn1w(return1wMap.get(e.getFundCode()));
                     dto.setReturn1m(return1mMap.get(e.getFundCode()));
                     dto.setReturn1y(return1yMap.get(e.getFundCode()));
                     dto.setIsEstimate(isEstimateMap.getOrDefault(e.getFundCode(), false));
@@ -340,6 +335,22 @@ public class FundDataService {
         if (fundCodes == null || fundCodes.isEmpty()) return;
         LocalDate today = LocalDate.now();
         boolean isTradingDay = tradingDayUtil.isTradingDay(today);
+
+        // Redis 缓存：交易时段 30s，非交易时段 5min
+        String cacheKey = "dailyReturns:" + today + ":" + String.join(",", fundCodes.stream().sorted().toList());
+        java.util.concurrent.TimeUnit ttlUnit = java.util.concurrent.TimeUnit.SECONDS;
+        long ttl = isTradingDay ? 30 : 300;
+        Map<String, Map<String, Object>> cached = redisCacheService.get(cacheKey,
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Map<String, Object>>>() {});
+        if (cached != null) {
+            for (Map.Entry<String, Map<String, Object>> entry : cached.entrySet()) {
+                Map<String, Object> v = entry.getValue();
+                dailyReturnMap.put(entry.getKey(), new BigDecimal(v.get("dr").toString()));
+                if (isEstimateMap != null && v.get("est") != null) isEstimateMap.put(entry.getKey(), (Boolean) v.get("est"));
+                if (dataDateMap != null && v.get("date") != null) dataDateMap.put(entry.getKey(), LocalDate.parse(v.get("date").toString()));
+            }
+            return;
+        }
 
         // 非交易日：取上一个交易日的实际涨幅，如果没有则使用估值数据
         if (!isTradingDay) {
@@ -610,52 +621,172 @@ public class FundDataService {
                 }
             }
         }
+
+        // 写入 Redis 缓存
+        if (!dailyReturnMap.isEmpty()) {
+            Map<String, Map<String, Object>> cacheData = new java.util.HashMap<>();
+            for (Map.Entry<String, BigDecimal> e : dailyReturnMap.entrySet()) {
+                Map<String, Object> v = new java.util.HashMap<>();
+                v.put("dr", e.getValue());
+                if (isEstimateMap != null) v.put("est", isEstimateMap.get(e.getKey()));
+                if (dataDateMap != null) v.put("date", dataDateMap.get(e.getKey()));
+                cacheData.put(e.getKey(), v);
+            }
+            redisCacheService.set(cacheKey, cacheData, ttl, ttlUnit);
+        }
     }
 
     /**
-     * 批量计算基金的近1月和近1年收益
+     * 批量计算基金的近1周、近1月和近1年收益
      * 如果基金没有足够的历史数据，会使用可用的最早数据来计算
      *
      * @param fundCodes 基金代码列表
+     * @param return1wMap 输出参数，近1周收益
      * @param return1mMap 输出参数，近1月收益
      * @param return1yMap 输出参数，近1年收益
      */
     private void fetchPeriodReturns(List<String> fundCodes,
+                                     Map<String, BigDecimal> return1wMap,
                                      Map<String, BigDecimal> return1mMap,
                                      Map<String, BigDecimal> return1yMap) {
         if (fundCodes == null || fundCodes.isEmpty()) return;
 
-        LocalDate today = LocalDate.now();
+        // 尝试从 Redis 缓存获取周期收益
+        String cacheKey = "funds:period-returns:" + String.join(",", fundCodes.stream().sorted().limit(50).toList());
+        try {
+            Map<String, Map<String, BigDecimal>> cached = redisCacheService.get(cacheKey,
+                    new com.fasterxml.jackson.core.type.TypeReference<Map<String, Map<String, BigDecimal>>>() {});
+            if (cached != null && !cached.isEmpty()) {
+                for (Map.Entry<String, Map<String, BigDecimal>> entry : cached.entrySet()) {
+                    String code = entry.getKey();
+                    Map<String, BigDecimal> returns = entry.getValue();
+                    if (returns.containsKey("return1w")) return1wMap.put(code, returns.get("return1w"));
+                    if (returns.containsKey("return1m")) return1mMap.put(code, returns.get("return1m"));
+                    if (returns.containsKey("return1y")) return1yMap.put(code, returns.get("return1y"));
+                }
+                log.debug("周期收益命中Redis缓存: {} 只基金", cached.size());
+                return;
+            }
+        } catch (Exception e) {
+            log.debug("Redis缓存读取失败: {}", e.getMessage());
+        }
 
-        // 批量获取每只基金的最新净值和历史净值
-        for (String fundCode : fundCodes) {
-            try {
-                // 获取最新净值
-                FundNavEntity latestNav = fundNavMapper.selectOne(
-                        new QueryWrapper<FundNavEntity>()
-                                .eq("fund_code", fundCode)
-                                .isNotNull("unit_nav")
-                                .orderByDesc("nav_date")
-                                .last("LIMIT 1"));
+        try {
+            // 使用批量查询替代N+1循环（单次SQL查询获取所有基金的期间收益）
+            List<Map<String, Object>> results = fundNavMapper.getPeriodReturnsByFundCodes(fundCodes);
+            for (Map<String, Object> row : results) {
+                String fundCode = (String) row.get("fundCode");
+                if (fundCode == null) continue;
 
-                if (latestNav == null || latestNav.getUnitNav() == null) continue;
-
-                BigDecimal currentNav = latestNav.getUnitNav();
-                if (currentNav.compareTo(BigDecimal.ZERO) <= 0) continue;
-
-                // 获取近1月收益 - 尝试多个时间段
-                BigDecimal return1m = calculatePeriodReturn(fundCode, currentNav, today, 30);
-                if (return1m != null) {
-                    return1mMap.put(fundCode, return1m);
+                Object return1wObj = row.get("return1w");
+                if (return1wObj != null) {
+                    return1wMap.put(fundCode, new BigDecimal(return1wObj.toString()));
                 }
 
-                // 获取近1年收益 - 尝试多个时间段
-                BigDecimal return1y = calculatePeriodReturn(fundCode, currentNav, today, 365);
-                if (return1y != null) {
-                    return1yMap.put(fundCode, return1y);
+                Object return1mObj = row.get("return1m");
+                if (return1mObj != null) {
+                    return1mMap.put(fundCode, new BigDecimal(return1mObj.toString()));
                 }
-            } catch (Exception e) {
-                log.debug("计算基金{}期间收益失败: {}", fundCode, e.getMessage());
+
+                Object return1yObj = row.get("return1y");
+                if (return1yObj != null) {
+                    return1yMap.put(fundCode, new BigDecimal(return1yObj.toString()));
+                }
+            }
+
+            // 写入 Redis 缓存（5分钟）
+            Map<String, Map<String, BigDecimal>> cacheData = new java.util.HashMap<>();
+            for (String code : fundCodes) {
+                Map<String, BigDecimal> returns = new java.util.HashMap<>();
+                if (return1wMap.containsKey(code)) returns.put("return1w", return1wMap.get(code));
+                if (return1mMap.containsKey(code)) returns.put("return1m", return1mMap.get(code));
+                if (return1yMap.containsKey(code)) returns.put("return1y", return1yMap.get(code));
+                if (!returns.isEmpty()) cacheData.put(code, returns);
+            }
+            if (!cacheData.isEmpty()) {
+                try {
+                    redisCacheService.set(cacheKey, cacheData, 5, java.util.concurrent.TimeUnit.MINUTES);
+                } catch (Exception e) {
+                    log.debug("Redis缓存写入失败: {}", e.getMessage());
+                }
+            }
+
+            // 检查是否有基金缺少周期收益数据（因 unit_nav 为 NULL）
+            // 异步获取历史NAV数据，不阻塞当前请求
+            List<String> missingCodes = fundCodes.stream()
+                    .filter(code -> !return1mMap.containsKey(code) || !return1yMap.containsKey(code))
+                    .toList();
+            if (!missingCodes.isEmpty()) {
+                log.info("基金列表中有 {} 只缺少周期收益数据，异步获取历史NAV", missingCodes.size());
+                // 异步获取历史NAV数据，不阻塞当前请求
+                final List<String> finalMissingCodes = missingCodes;
+                java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    try {
+                        // 1. 先从批量API获取最新的NAV数据
+                        java.util.Map<String, java.util.Map<String, String>> batchData =
+                                dataSchedulerService.fetchBatchNavDataForCodes(finalMissingCodes);
+                        int updated = 0;
+                        for (var entry : batchData.entrySet()) {
+                            String code = entry.getKey();
+                            java.util.Map<String, String> data = entry.getValue();
+                            String navStr = data.get("nav");
+                            String navDateStr = data.get("navDate");
+                            if (navStr != null && navDateStr != null) {
+                                try {
+                                    BigDecimal nav = new BigDecimal(navStr);
+                                    LocalDate navDate = LocalDate.parse(navDateStr);
+                                    // 更新数据库中的NAV
+                                    FundNavEntity existing = fundNavMapper.selectOne(
+                                            new QueryWrapper<FundNavEntity>()
+                                                    .eq("fund_code", code)
+                                                    .eq("nav_date", navDate)
+                                                    .last("LIMIT 1"));
+                                    if (existing != null && (existing.getUnitNav() == null || existing.getUnitNav().compareTo(BigDecimal.ZERO) == 0)) {
+                                        existing.setUnitNav(nav);
+                                        fundNavMapper.updateById(existing);
+                                        updated++;
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                        }
+
+                        // 2. 获取缺失的历史NAV数据（30天前、365天前）
+                        LocalDate today = LocalDate.now();
+                        List<LocalDate> targetDates = new java.util.ArrayList<>();
+                        targetDates.add(today.minusDays(30));
+                        targetDates.add(today.minusDays(365));
+                        int historicalUpdated = dataSchedulerService.fetchHistoricalNavForPeriodReturns(finalMissingCodes, targetDates);
+
+                        if (updated > 0 || historicalUpdated > 0) {
+                            log.info("异步更新了 {} 只基金的最新NAV和 {} 只基金的历史NAV", updated, historicalUpdated);
+                        }
+                    } catch (Exception e) {
+                        log.debug("异步获取历史NAV失败: {}", e.getMessage());
+                    }
+                });
+            }
+        } catch (Exception e) {
+            log.warn("批量查询期间收益失败，回退到逐个查询: {}", e.getMessage());
+            // 回退到逐个查询
+            LocalDate today = LocalDate.now();
+            for (String fundCode : fundCodes) {
+                try {
+                    FundNavEntity latestNav = fundNavMapper.selectOne(
+                            new QueryWrapper<FundNavEntity>()
+                                    .eq("fund_code", fundCode)
+                                    .isNotNull("unit_nav")
+                                    .orderByDesc("nav_date")
+                                    .last("LIMIT 1"));
+                    if (latestNav == null || latestNav.getUnitNav() == null) continue;
+                    BigDecimal currentNav = latestNav.getUnitNav();
+                    if (currentNav.compareTo(BigDecimal.ZERO) <= 0) continue;
+                    BigDecimal return1m = calculatePeriodReturn(fundCode, currentNav, today, 30);
+                    if (return1m != null) return1mMap.put(fundCode, return1m);
+                    BigDecimal return1y = calculatePeriodReturn(fundCode, currentNav, today, 365);
+                    if (return1y != null) return1yMap.put(fundCode, return1y);
+                } catch (Exception ex) {
+                    log.debug("计算基金{}期间收益失败: {}", fundCode, ex.getMessage());
+                }
             }
         }
     }
@@ -922,20 +1053,56 @@ public class FundDataService {
             return Collections.emptyList();
         }
 
-        // 使用子查询获取每只基金的最新净值
-        String inClause = fundCodes.stream()
-                .map(code -> "'" + code.replace("'", "''") + "'")
-                .collect(java.util.stream.Collectors.joining(","));
-        List<FundNavEntity> entities = fundNavMapper.selectList(
+        // 获取每只基金的最新净值（按日期降序，Java 端去重取每只基金第一条）
+        List<FundNavEntity> allNavs = fundNavMapper.selectList(
                 new QueryWrapper<FundNavEntity>()
                         .in("fund_code", fundCodes)
                         .isNotNull("unit_nav")
-                        .apply("(fund_code, nav_date) IN (SELECT fund_code, MAX(nav_date) FROM fund_nav WHERE fund_code IN (" +
-                                inClause + ") AND unit_nav IS NOT NULL GROUP BY fund_code)"));
+                        .orderByDesc("nav_date"));
+        Set<String> seen = new java.util.HashSet<>();
+        List<FundNavEntity> entities = new ArrayList<>();
+        for (FundNavEntity e : allNavs) {
+            if (seen.add(e.getFundCode())) {
+                entities.add(e);
+            }
+        }
 
         return entities.stream()
                 .map(e -> toNavDto(converter.toDomain(e)))
                 .toList();
+    }
+
+    /**
+     * 批量获取每只基金在指定日期之前的最新净值
+     *
+     * @param fundCodes 基金代码列表
+     * @param targetDate 目标日期（获取该日期及之前最近的净值）
+     * @return fundCode -> FundNavDto 映射
+     */
+    public Map<String, FundNavDto> getNavBeforeDate(List<String> fundCodes, LocalDate targetDate) {
+        if (fundCodes == null || fundCodes.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // 获取每只基金在 targetDate 及之前的最新净值（按日期降序，Java 端去重取每只基金第一条）
+        List<FundNavEntity> allNavs = fundNavMapper.selectList(
+                new QueryWrapper<FundNavEntity>()
+                        .in("fund_code", fundCodes)
+                        .isNotNull("unit_nav")
+                        .le("nav_date", targetDate)
+                        .orderByDesc("nav_date"));
+        Set<String> seen = new java.util.HashSet<>();
+        List<FundNavEntity> entities = new ArrayList<>();
+        for (FundNavEntity e : allNavs) {
+            if (seen.add(e.getFundCode())) {
+                entities.add(e);
+            }
+        }
+
+        Map<String, FundNavDto> result = new java.util.HashMap<>();
+        for (FundNavEntity e : entities) {
+            result.put(e.getFundCode(), toNavDto(converter.toDomain(e)));
+        }
+        return result;
     }
 
     /**
@@ -1180,14 +1347,15 @@ public class FundDataService {
      * 从东方财富获取热门基金，用于搜索建议（无输入时展示）
      */
     /** 热门基金缓存（避免频繁调用东方财富API） */
-    private volatile List<FundInfoDto> hotFundsCache = null;
-    private volatile long hotFundsCacheTime = 0;
+    private static record HotFundsCacheEntry(List<FundInfoDto> data, long time) {}
+    private volatile HotFundsCacheEntry hotFundsCacheEntry = null;
     private static final long HOT_FUNDS_CACHE_TTL = 5 * 60 * 1000; // 5分钟缓存
 
     public List<FundInfoDto> getHotFundsFromApi(int limit) {
         // 检查缓存
-        if (hotFundsCache != null && System.currentTimeMillis() - hotFundsCacheTime < HOT_FUNDS_CACHE_TTL) {
-            return hotFundsCache.stream().limit(limit).toList();
+        HotFundsCacheEntry entry = hotFundsCacheEntry;
+        if (entry != null && System.currentTimeMillis() - entry.time() < HOT_FUNDS_CACHE_TTL) {
+            return entry.data().stream().limit(limit).toList();
         }
 
         try {
@@ -1223,9 +1391,8 @@ public class FundDataService {
                                     .fundTypeName(fundTypeName)
                                     .build();
                         }).toList();
-                        // 更新缓存
-                        hotFundsCache = result;
-                        hotFundsCacheTime = System.currentTimeMillis();
+                        // 更新缓存（原子更新，避免竞态条件）
+                        hotFundsCacheEntry = new HotFundsCacheEntry(result, System.currentTimeMillis());
                         return result;
                     }
                 } catch (Exception ignored) {}
@@ -1428,7 +1595,9 @@ public class FundDataService {
             return result;
         }
 
-        BigDecimal currentNav = navList.get(navList.size() - 1).getUnitNav();
+        // 防御性空值检查：理论上 isNotNull 过滤后不会为 null，但数据不一致时仍需保护
+        BigDecimal currentNavRaw = navList.get(navList.size() - 1).getUnitNav();
+        final BigDecimal currentNav = currentNavRaw != null ? currentNavRaw : BigDecimal.ZERO;
         BigDecimal minNav = navList.stream()
                 .map(FundNavEntity::getUnitNav)
                 .filter(n -> n != null)
@@ -1439,12 +1608,14 @@ public class FundDataService {
                 .filter(n -> n != null)
                 .max(BigDecimal::compareTo)
                 .orElse(BigDecimal.ZERO);
-        BigDecimal avgNav = navList.stream()
+        List<BigDecimal> nonNullNavs = navList.stream()
                 .map(FundNavEntity::getUnitNav)
                 .filter(n -> n != null)
+                .toList();
+        BigDecimal avgNav = nonNullNavs.stream()
                 .reduce(BigDecimal::add)
                 .orElse(BigDecimal.ZERO)
-                .divide(new BigDecimal(navList.size()), 4, java.math.RoundingMode.HALF_UP);
+                .divide(new BigDecimal(Math.max(nonNullNavs.size(), 1)), 4, java.math.RoundingMode.HALF_UP);
 
         // 计算百分位：低于当前净值的天数占比
         long belowCount = navList.stream()
@@ -1535,6 +1706,8 @@ public class FundDataService {
             if (currentNav.compareTo(peak) > 0) {
                 peak = currentNav;
             }
+
+            if (peak.compareTo(BigDecimal.ZERO) <= 0) continue;
 
             BigDecimal drawdown = peak.subtract(currentNav)
                     .divide(peak, 4, java.math.RoundingMode.HALF_UP)

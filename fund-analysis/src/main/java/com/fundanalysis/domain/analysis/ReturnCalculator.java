@@ -55,15 +55,26 @@ public class ReturnCalculator {
 
         // 获取最新净值记录
         FundNav latest = navSeries.get(navSeries.size() - 1);
+
+        // 检查最新净值的 unitNav 是否有效
+        if (latest.unitNav() == null || latest.unitNav().compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+
         // 计算目标起始日期（最新日期往前推 days 天）
         LocalDate targetDate = latest.navDate().minusDays(days);
 
-        // 查找目标日期之后最近的净值记录作为起始值
-        // 使用 !isBefore 确保找到 >= targetDate 的第一条记录
+        // 查找目标日期之后最近的有效净值记录作为起始值
         FundNav startNav = navSeries.stream()
                 .filter(n -> !n.navDate().isBefore(targetDate))
+                .filter(n -> n.unitNav() != null && n.unitNav().compareTo(BigDecimal.ZERO) > 0)
                 .findFirst()
-                .orElse(navSeries.get(0));
+                .orElse(null);
+
+        // 如果在目标区间内找不到有效净值，返回零（不回退到全序列起始值，避免显示误导性的长期收益）
+        if (startNav == null) {
+            return BigDecimal.ZERO;
+        }
 
         // 防止除零错误
         if (startNav.unitNav().compareTo(BigDecimal.ZERO) == 0) {
@@ -87,7 +98,7 @@ public class ReturnCalculator {
      * <p>其中：总收益率 = (期末净值 - 期初净值) / 期初净值</p>
      *
      * @param navSeries 按日期升序排列的基金净值序列，至少需要2条数据
-     * @return 年化收益率（小数形式），如 0.1234 表示 12.34%；数据不足时返回 0
+     * @return 年化收益率（百分比形式），如 12.34 表示 12.34%；数据不足时返回 0
      */
     public BigDecimal calculateAnnualizedReturn(List<FundNav> navSeries) {
         if (navSeries == null || navSeries.size() < 2) {
@@ -98,21 +109,33 @@ public class ReturnCalculator {
         FundNav first = navSeries.get(0);
         FundNav last = navSeries.get(navSeries.size() - 1);
 
+        // 检查 unitNav 是否有效（首尾净值必须为正数，否则年化计算会产生 NaN/Infinity）
+        if (first.unitNav() == null || last.unitNav() == null
+                || first.unitNav().compareTo(BigDecimal.ZERO) <= 0
+                || last.unitNav().compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+
         // 计算首尾之间的实际天数
         long days = ChronoUnit.DAYS.between(first.navDate(), last.navDate());
         if (days <= 0) {
             return BigDecimal.ZERO;
         }
 
-        // 计算总收益率（非百分比形式的小数）
+        // 计算总收益率（使用高精度中间计算，避免小收益被截断为0）
         BigDecimal totalReturn = last.unitNav()
                 .subtract(first.unitNav())
-                .divide(first.unitNav(), SCALE, RoundingMode.HALF_UP);
+                .divide(first.unitNav(), 10, RoundingMode.HALF_UP);
 
         // 年化公式：(1 + totalReturn) ^ (365/days) - 1
         // 使用 Math.pow 进行幂运算，结果转回 BigDecimal 保留精度
+        // 返回百分比形式（如 12.34 表示 12.34%），与 calculatePeriodReturn 一致
         double annualized = Math.pow(1 + totalReturn.doubleValue(), 365.0 / days) - 1;
-        return BigDecimal.valueOf(annualized).setScale(SCALE, RoundingMode.HALF_UP);
+        // 防止极端情况下 Math.pow 返回 NaN 或 Infinity 导致 BigDecimal.valueOf 抛出异常
+        if (Double.isNaN(annualized) || Double.isInfinite(annualized)) {
+            return BigDecimal.ZERO;
+        }
+        return BigDecimal.valueOf(annualized * 100).setScale(SCALE, RoundingMode.HALF_UP);
     }
 
     /**
@@ -135,14 +158,20 @@ public class ReturnCalculator {
         LocalDate yearStart = LocalDate.of(LocalDate.now().getYear(), 1, 1);
         FundNav latest = navSeries.get(navSeries.size() - 1);
 
-        // 查找年初（1月1日）之后的第一条净值记录作为年初净值
+        // 检查最新净值的 unitNav 是否有效
+        if (latest.unitNav() == null || latest.unitNav().compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ZERO;
+        }
+
+        // 查找年初（1月1日）之后的第一条有效净值记录作为年初净值
         FundNav yearStartNav = navSeries.stream()
                 .filter(n -> !n.navDate().isBefore(yearStart))
+                .filter(n -> n.unitNav() != null && n.unitNav().compareTo(BigDecimal.ZERO) > 0)
                 .findFirst()
                 .orElse(null);
 
-        // 无年初数据或年初净值为零时返回零
-        if (yearStartNav == null || yearStartNav.unitNav().compareTo(BigDecimal.ZERO) == 0) {
+        // 无年初数据时返回零
+        if (yearStartNav == null) {
             return BigDecimal.ZERO;
         }
 
@@ -173,8 +202,9 @@ public class ReturnCalculator {
         FundNav first = navSeries.get(0);
         FundNav last = navSeries.get(navSeries.size() - 1);
 
-        // 防止除零错误
-        if (first.unitNav().compareTo(BigDecimal.ZERO) == 0) {
+        // 检查 unitNav 是否有效
+        if (first.unitNav() == null || last.unitNav() == null
+                || first.unitNav().compareTo(BigDecimal.ZERO) <= 0) {
             return BigDecimal.ZERO;
         }
 

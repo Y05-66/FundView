@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -220,6 +221,11 @@ public class TradingDayUtil {
         } else if (date.getYear() == 2026) {
             return HOLIDAYS_2026.contains(date);
         }
+        // 2027年及以后的节假日数据需要手动添加
+        // TODO: 在2026年底前添加2027年节假日数据
+        if (date.getYear() >= 2027 && date.getMonthValue() == 1 && date.getDayOfMonth() == 1) {
+            log.warn("警告: {}年节假日数据尚未配置，节假日判断可能不准确", date.getYear());
+        }
         return false;
     }
 
@@ -291,14 +297,14 @@ public class TradingDayUtil {
      * @return true 表示当前处于估值时间段，应抓取估值数据
      */
     public boolean isEstimateTimeWindow() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         // 非交易日不抓取任何数据
         if (!isTradingDay(today)) {
             return false;
         }
-        // 判断当前时间是否在 9:25-19:00 范围内
-        LocalTime now = LocalTime.now();
-        return now.isAfter(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(19, 0));
+        // 判断当前时间是否在 9:25-19:00 范围内（包含9:25整点）
+        LocalTime now = LocalTime.now(ZoneId.of("Asia/Shanghai"));
+        return !now.isBefore(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(19, 0));
     }
 
     /**
@@ -316,13 +322,13 @@ public class TradingDayUtil {
      * @return true 表示当前处于实际净值抓取时间段
      */
     public boolean isActualNavTimeWindow() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         // 非交易日不抓取任何数据
         if (!isTradingDay(today)) {
             return false;
         }
         // 判断当前时间是否在 19:00-22:00 范围内
-        LocalTime now = LocalTime.now();
+        LocalTime now = LocalTime.now(ZoneId.of("Asia/Shanghai"));
         return now.isAfter(LocalTime.of(19, 0)) && now.isBefore(LocalTime.of(22, 0));
     }
 
@@ -337,14 +343,14 @@ public class TradingDayUtil {
      * @return true 表示当前处于交易日开盘时间
      */
     public boolean isTradingHours() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         // 非交易日不处于开盘时间
         if (!isTradingDay(today)) {
             return false;
         }
         // 判断当前时间是否在 9:25-15:00 范围内
-        LocalTime now = LocalTime.now();
-        return now.isAfter(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(15, 0));
+        LocalTime now = LocalTime.now(ZoneId.of("Asia/Shanghai"));
+        return !now.isBefore(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(15, 0));
     }
 
     /**

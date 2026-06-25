@@ -3,7 +3,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   value: { type: [Number, String], default: 0 },
@@ -16,8 +16,14 @@ const props = defineProps({
 
 const displayValue = ref('')
 const colorClass = ref('')
+let animationId = null
 
 function animateValue(start, end, duration) {
+  if (animationId != null) {
+    cancelAnimationFrame(animationId)
+    animationId = null
+  }
+
   const startTime = performance.now()
   const diff = end - start
 
@@ -32,11 +38,13 @@ function animateValue(start, end, duration) {
     displayValue.value = props.prefix + current.toFixed(props.decimals) + props.suffix
 
     if (progress < 1) {
-      requestAnimationFrame(update)
+      animationId = requestAnimationFrame(update)
+    } else {
+      animationId = null
     }
   }
 
-  requestAnimationFrame(update)
+  animationId = requestAnimationFrame(update)
 }
 
 function updateDisplay(val) {
@@ -51,6 +59,13 @@ function updateDisplay(val) {
 watch(() => props.value, (newVal) => {
   updateDisplay(newVal)
 }, { immediate: true })
+
+onUnmounted(() => {
+  if (animationId != null) {
+    cancelAnimationFrame(animationId)
+    animationId = null
+  }
+})
 </script>
 
 <style scoped>

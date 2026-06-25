@@ -1,0 +1,75 @@
+<view class="page">
+  <!-- 类型切换 -->
+  <view class="type-bar">
+    <view class="type-item {{sectorType === 'concept' ? 'active' : ''}}" bindtap="switchType" data-type="concept">概念板块</view>
+    <view class="type-item {{sectorType === 'industry' ? 'active' : ''}}" bindtap="switchType" data-type="industry">行业板块</view>
+  </view>
+
+  <!-- 四象限信号 -->
+  <view class="signals-card" wx:if="{{signals}}">
+    <view class="signal-title">轮动信号</view>
+    <view class="quadrant-grid">
+      <view class="quadrant q-leading">
+        <text class="q-title">🔥 领涨</text>
+        <view class="q-tags">
+          <text class="q-tag" wx:for="{{signals.leading}}" wx:key="*this" wx:if="{{index < 4}}">{{item}}</text>
+          <text class="q-more" wx:if="{{signals.leading.length > 4}}">+{{signals.leading.length - 4}}</text>
+        </view>
+      </view>
+      <view class="quadrant q-weakening">
+        <text class="q-title">⚠️ 走弱</text>
+        <view class="q-tags">
+          <text class="q-tag" wx:for="{{signals.weakening}}" wx:key="*this" wx:if="{{index < 4}}">{{item}}</text>
+          <text class="q-more" wx:if="{{signals.weakening.length > 4}}">+{{signals.weakening.length - 4}}</text>
+        </view>
+      </view>
+      <view class="quadrant q-improving">
+        <text class="q-title">📈 改善</text>
+        <view class="q-tags">
+          <text class="q-tag" wx:for="{{signals.improving}}" wx:key="*this" wx:if="{{index < 4}}">{{item}}</text>
+          <text class="q-more" wx:if="{{signals.improving.length > 4}}">+{{signals.improving.length - 4}}</text>
+        </view>
+      </view>
+      <view class="quadrant q-lagging">
+        <text class="q-title">💤 滞后</text>
+        <view class="q-tags">
+          <text class="q-tag" wx:for="{{signals.lagging}}" wx:key="*this" wx:if="{{index < 4}}">{{item}}</text>
+          <text class="q-more" wx:if="{{signals.lagging.length > 4}}">+{{signals.lagging.length - 4}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 排序切换 -->
+  <view class="sort-bar">
+    <text class="sort-label">排序:</text>
+    <view class="sort-item {{sortBy === 'momentum' ? 'active' : ''}}" bindtap="switchSort" data-sort="momentum">动量</view>
+    <view class="sort-item {{sortBy === 'return5d' ? 'active' : ''}}" bindtap="switchSort" data-sort="return5d">5日</view>
+    <view class="sort-item {{sortBy === 'return20d' ? 'active' : ''}}" bindtap="switchSort" data-sort="return20d">20日</view>
+  </view>
+
+  <!-- 板块列表 -->
+  <view class="sector-list">
+    <view class="sector-header">
+      <text class="col-rank">#</text>
+      <text class="col-name">板块</text>
+      <text class="col-return">5日</text>
+      <text class="col-return">20日</text>
+      <text class="col-momentum">动量</text>
+      <text class="col-flow">流向</text>
+    </view>
+    <view class="sector-item" wx:for="{{sectors}}" wx:key="name" bindtap="goToSectorFunds" data-name="{{item.name}}">
+      <text class="col-rank {{item.rank <= 3 ? 'rank-top' : ''}}">{{item.rank}}</text>
+      <text class="col-name">{{item.name}}</text>
+      <text class="col-return {{item.return5dClass}}">{{item.return5dText}}</text>
+      <text class="col-return {{item.return20dClass}}">{{item.return20dText}}</text>
+      <text class="col-momentum">{{item.momentumText}}</text>
+      <text class="col-flow {{item.flowClass}}">{{item.flowText}}</text>
+    </view>
+  </view>
+
+  <!-- 加载中 -->
+  <view class="loading" wx:if="{{loading}}">
+    <text class="loading-text">加载中...</text>
+  </view>
+</view>

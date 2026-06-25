@@ -39,6 +39,25 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
+/**
+ * 数据调度服务
+ * <p>负责基金数据的定时采集、缓存管理和异步更新，是系统数据流的核心调度器。</p>
+ *
+ * <p>主要职责：</p>
+ * <ul>
+ *   <li>交易日实时估值更新（9:25-19:00，每30秒从东方财富排行榜API获取涨幅数据）</li>
+ *   <li>收盘后实际净值抓取（19:00-22:00，批量API校正估值数据）</li>
+ *   <li>QDII基金专用更新（基于腾讯API + 持仓自主估值，支持美股开盘实时跟踪）</li>
+ *   <li>大盘指数与商品期货行情刷新（每5秒）</li>
+ *   <li>午夜缓存清理（重置基金详情、删除过期NAV、清理持仓数据）</li>
+ *   <li>每日定投执行与买入确认</li>
+ *   <li>模拟交易持仓更新</li>
+ *   <li>启动时自动校验节假日数据完整性并补充缺失的历史NAV</li>
+ * </ul>
+ *
+ * @see FundDataSourcePort
+ * @see TradingDayUtil
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -46,6 +65,11 @@ public class DataSchedulerService {
 
     private static final com.fasterxml.jackson.databind.ObjectMapper objectMapper =
             new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** 共享 HTTP 客户端实例，避免每次请求创建新连接池（之前每次调用都 new HttpClient 导致资源泄漏） */
+    private static final java.net.http.HttpClient HTTP_CLIENT = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(15))
+            .build();
 
     private final FundDataSourcePort dataSource;
     private final TiantianFundDataSourceAdapter eastMoneyAdapter;
@@ -73,6 +97,35 @@ public class DataSchedulerService {
     @Autowired
     public void setFundDataService(@Lazy FundDataService fundDataService) {
         this.fundDataService = fundDataService;
+    }
+
+    /** 模拟交易服务 - 延迟注入避免循环依赖 */
+    private SimulationService simulationService;
+
+    @Autowired
+    public void setSimulationService(@Lazy SimulationService simulationService) {
+        this.simulationService = simulationService;
+    }
+
+    /** QDII估值计算共享线程池（避免每10秒创建/销毁线程池） */
+    private final java.util.concurrent.ExecutorService qdiiExecutor =
+            java.util.concurrent.Executors.newFixedThreadPool(10, r -> {
+                Thread t = new Thread(r, "qdii-estimate-" + System.currentTimeMillis());
+                t.setDaemon(true);
+                return t;
+            });
+
+    @jakarta.annotation.PreDestroy
+    public void destroy() {
+        qdiiExecutor.shutdown();
+        try {
+            if (!qdiiExecutor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                qdiiExecutor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            qdiiExecutor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -140,14 +193,73 @@ public class DataSchedulerService {
     }
 
     /**
+     * 清理异常 NAV 数据
+     *
+     * <p>修复之前因排行榜 API 不返回 unitNav 而用前一天值填充导致的错误数据链。
+     * 货币基金的 unit_nav 应该在 0.9-1.1 之间，其他基金通常 > 0.1。</p>
+     *
+     * <p>清理策略：</p>
+     * <ul>
+     *   <li>货币基金：unit_nav < 0.5 或 > 2.0 视为异常，设为 null</li>
+     *   <li>其他基金：unit_nav < 0.01 视为异常，设为 null</li>
+     *   <li>只清理最近 40 天的数据（更早的数据会被午夜清理任务删除）</li>
+     * </ul>
+     *
+     * @return 清理的记录数
+     */
+    public int cleanupIncorrectNavData() {
+        LocalDate cutoff = LocalDate.now().minusDays(40);
+        log.info("清理异常 NAV 数据: cutoffDate={}", cutoff);
+
+        int cleaned = 0;
+
+        // 1. 清理货币基金的异常 NAV（unit_nav < 0.5 或 > 2.0）
+        QueryWrapper<FundNavEntity> moneyFundWrapper = new QueryWrapper<>();
+        moneyFundWrapper.ge("nav_date", cutoff)
+                .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type = 4")
+                .and(w -> w.lt("unit_nav", 0.5).or().gt("unit_nav", 2.0));
+        List<FundNavEntity> abnormalMoneyFunds = fundNavMapper.selectList(moneyFundWrapper);
+        for (FundNavEntity nav : abnormalMoneyFunds) {
+            nav.setUnitNav(null);
+            fundNavMapper.updateById(nav);
+            cleaned++;
+        }
+        if (cleaned > 0) {
+            log.info("清理货币基金异常 NAV: {} 条", cleaned);
+        }
+
+        // 2. 清理其他基金的异常 NAV（unit_nav < 0.01）
+        int otherCleaned = 0;
+        QueryWrapper<FundNavEntity> otherFundWrapper = new QueryWrapper<>();
+        otherFundWrapper.ge("nav_date", cutoff)
+                .inSql("fund_code", "SELECT fund_code FROM fund_info WHERE fund_type != 4")
+                .lt("unit_nav", 0.01)
+                .isNotNull("unit_nav");
+        List<FundNavEntity> abnormalOtherFunds = fundNavMapper.selectList(otherFundWrapper);
+        for (FundNavEntity nav : abnormalOtherFunds) {
+            nav.setUnitNav(null);
+            fundNavMapper.updateById(nav);
+            otherCleaned++;
+        }
+        if (otherCleaned > 0) {
+            log.info("清理其他基金异常 NAV: {} 条", otherCleaned);
+        }
+
+        int totalCleaned = cleaned + otherCleaned;
+        if (totalCleaned > 0) {
+            log.info("清理异常 NAV 数据完成: 共 {} 条", totalCleaned);
+        }
+        return totalCleaned;
+    }
+
+    /**
      * Midnight cache clearing: reset fund detail data and old NAV records.
      * Preserves user_watchlist, basic fund_info, and recent NAV (last 40 days)
      * so that period return calculations (1w, 1m, etc.) still work.
      *
-     * 使用 @Transactional 保证原子性，防止中途失败导致数据不一致
+     * 注意：各步骤独立执行，中途失败不影响已完成的步骤
      */
     @Scheduled(cron = "0 0 0 * * *")
-    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public void clearCacheAtMidnight() {
         LocalDate today = LocalDate.now();
         boolean isTradingDay = tradingDayUtil.isTradingDay(today);
@@ -166,37 +278,40 @@ public class DataSchedulerService {
                 log.info("今天不是交易日，保留上一个交易日的实际涨幅数据供用户查看");
             }
 
-            // 2. 清除今天残留的估值数据（防止昨天的估值干扰）
+            // 2. 清除今天残留的估值数据（防止昨天的估值干扰），只删除估值数据，保留实际净值
             QueryWrapper<FundNavEntity> todayEstWrapper = new QueryWrapper<>();
-            todayEstWrapper.eq("nav_date", today);
+            todayEstWrapper.eq("nav_date", today).eq("is_estimate", 1);
             int todayDeleted = fundNavMapper.delete(todayEstWrapper);
             log.info("清除今天({})残留数据 {} 条", today, todayDeleted);
 
             // 3. Reset fund detail fields to NULL (keep code, name, type, status)
-            List<FundInfoEntity> allFunds = fundInfoMapper.selectList(null);
-            int resetCount = 0;
-            for (FundInfoEntity fund : allFunds) {
-                if (fund.getSetupDate() != null || fund.getManageCompany() != null
-                        || fund.getNetAsset() != null || fund.getManageFeeRate() != null) {
-                    fund.setSetupDate(null);
-                    fund.setManageCompany(null);
-                    fund.setCustodian(null);
-                    fund.setManageFeeRate(null);
-                    fund.setCustodianFeeRate(null);
-                    fund.setTotalShares(null);
-                    fund.setNetAsset(null);
-                    fundInfoMapper.updateById(fund);
-                    resetCount++;
-                }
-            }
+            //    使用 UpdateWrapper.set() 直接设置 NULL，避免 MyBatis-Plus 默认跳过 null 字段的问题
+            com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<FundInfoEntity> resetWrapper =
+                    new com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper<>();
+            resetWrapper.isNotNull("setup_date")
+                    .or().isNotNull("manage_company")
+                    .or().isNotNull("custodian")
+                    .or().isNotNull("net_asset")
+                    .or().isNotNull("manage_fee_rate")
+                    .or().isNotNull("custodian_fee_rate")
+                    .or().isNotNull("total_shares");
+            resetWrapper.set("setup_date", null)
+                    .set("manage_company", null)
+                    .set("custodian", null)
+                    .set("manage_fee_rate", null)
+                    .set("custodian_fee_rate", null)
+                    .set("total_shares", null)
+                    .set("net_asset", null);
+            int resetCount = fundInfoMapper.update(null, resetWrapper);
             log.info("Reset detail fields for {} funds", resetCount);
 
-            // 4. Delete old NAV records (keep last 40 days for period return calculations)
-            LocalDate cutoff = LocalDate.now().minusDays(40);
+            // 4. 删除超过一年的旧NAV记录（保留近365天，足够计算1周/1月/3月/6月/1年收益）
+            //    每天自动滚动清理，随着新数据积累，历史数据会逐渐补充完整
+            LocalDate cutoff = LocalDate.now().minusDays(365);
             QueryWrapper<FundNavEntity> oldNavWrapper = new QueryWrapper<>();
             oldNavWrapper.lt("nav_date", cutoff);
             int navDeleted = fundNavMapper.delete(oldNavWrapper);
-            log.info("Deleted {} old NAV records (before {})", navDeleted, cutoff);
+            log.info("删除 {} 条旧NAV记录（{}之前的数据）", navDeleted, cutoff);
 
             // 5. Delete all holding records
             int holdingDeleted = fundHoldingMapper.delete(null);
@@ -254,6 +369,16 @@ public class DataSchedulerService {
         // 验证节假日数据完整性
         validateHolidayData();
 
+        // 清理异常 NAV 数据（修复之前因排行榜 API 不返回 unitNav 导致的错误数据）
+        try {
+            int cleaned = cleanupIncorrectNavData();
+            if (cleaned > 0) {
+                log.info("启动时清理异常 NAV 数据: {} 条", cleaned);
+            }
+        } catch (Exception e) {
+            log.warn("清理异常 NAV 数据失败: {}", e.getMessage());
+        }
+
         LocalDate today = LocalDate.now();
         LocalTime now = LocalTime.now();
 
@@ -307,6 +432,83 @@ public class DataSchedulerService {
                 log.warn("Startup market region update failed: {}", e.getMessage());
             }
         });
+
+        // 异步填充缺失的历史NAV数据（用于计算周期收益）
+        CompletableFuture.runAsync(() -> {
+            try {
+                fillMissingHistoricalNav();
+            } catch (Exception e) {
+                log.warn("填充历史NAV数据失败: {}", e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * 填充缺失的历史NAV数据（用于计算1周/1月/1年收益）
+     *
+     * <p>检查数据库中缺少30天前和365天前NAV数据的基金，从东方财富API获取历史数据。</p>
+     * <p>每天启动时运行一次，避免频繁调用API。</p>
+     */
+    private void fillMissingHistoricalNav() {
+        LocalDate today = LocalDate.now();
+        LocalDate target30d = today.minusDays(30);
+        LocalDate target365d = today.minusDays(365);
+
+        // 查询缺少历史NAV数据的基金（只处理股票型和混合型，排除货币型）
+        QueryWrapper<FundInfoEntity> fundQuery = new QueryWrapper<>();
+        fundQuery.eq("status", 1)
+                .in("fund_type", 1, 2, 3, 7) // 股票型、混合型、债券型、QDII
+                .select("fund_code");
+        List<String> allCodes = fundInfoMapper.selectList(fundQuery).stream()
+                .map(FundInfoEntity::getFundCode)
+                .toList();
+
+        if (allCodes.isEmpty()) return;
+
+        // 检查哪些基金缺少30天前的数据
+        List<String> missing30d = new java.util.ArrayList<>();
+        for (String code : allCodes) {
+            FundNavEntity nav = fundNavMapper.selectOne(
+                    new QueryWrapper<FundNavEntity>()
+                            .eq("fund_code", code)
+                            .eq("nav_date", target30d)
+                            .last("LIMIT 1"));
+            if (nav == null || nav.getUnitNav() == null || nav.getUnitNav().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                missing30d.add(code);
+            }
+        }
+
+        // 检查哪些基金缺少365天前的数据
+        List<String> missing365d = new java.util.ArrayList<>();
+        for (String code : allCodes) {
+            FundNavEntity nav = fundNavMapper.selectOne(
+                    new QueryWrapper<FundNavEntity>()
+                            .eq("fund_code", code)
+                            .eq("nav_date", target365d)
+                            .last("LIMIT 1"));
+            if (nav == null || nav.getUnitNav() == null || nav.getUnitNav().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                missing365d.add(code);
+            }
+        }
+
+        log.info("历史NAV数据检查: 缺少30天前数据 {} 只基金, 缺少365天前数据 {} 只基金", missing30d.size(), missing365d.size());
+
+        // 限制每次处理的基金数量，避免启动时间过长
+        int maxBatch = 100;
+        List<LocalDate> targetDates = new java.util.ArrayList<>();
+        targetDates.add(target30d);
+        targetDates.add(target365d);
+
+        List<String> codesToFetch = new java.util.ArrayList<>();
+        codesToFetch.addAll(missing30d.stream().limit(maxBatch).toList());
+        codesToFetch.addAll(missing365d.stream().limit(maxBatch).toList());
+        codesToFetch = codesToFetch.stream().distinct().limit(maxBatch).toList();
+
+        if (!codesToFetch.isEmpty()) {
+            log.info("开始填充 {} 只基金的历史NAV数据...", codesToFetch.size());
+            int updated = fetchHistoricalNavForPeriodReturns(codesToFetch, targetDates);
+            log.info("填充历史NAV数据完成: 更新 {} 条记录", updated);
+        }
     }
 
     /**
@@ -323,7 +525,7 @@ public class DataSchedulerService {
      * During trading hours (9:25-19:00): marks data as estimate (is_estimate=1).
      * After 19:00: stops fetching estimates, actual NAV fetch handled by fetchActualNavScheduler.
      */
-    @Scheduled(fixedRate = 5000)
+    @Scheduled(fixedRate = 30000)
     public void refreshDailyNavRanking() {
         refreshDailyNavRanking(false);
     }
@@ -556,13 +758,9 @@ public class DataSchedulerService {
                     FundNavEntity entity = new FundNavEntity();
                     entity.setFundCode(fundCode);
                     entity.setNavDate(navDate);
-                    // Get previous day's NAV as reference
-                    FundNavEntity prevNav = fundNavMapper.selectOne(
-                            new QueryWrapper<FundNavEntity>()
-                                    .eq("fund_code", fundCode)
-                                    .orderByDesc("nav_date")
-                                    .last("LIMIT 1"));
-                    entity.setUnitNav(prevNav != null ? prevNav.getUnitNav() : BigDecimal.ZERO);
+                    // 排行榜 API 不返回 unitNav，设为 null 让后续 fetchActualNavAfterClose 填充正确值
+                    // 之前用 prevNav.getUnitNav() 会导致错误值传播（如货币基金 NAV 异常）
+                    entity.setUnitNav(null);
                     entity.setDailyReturn(dailyReturn);
                     entity.setIsEstimate(navDate.equals(today) ? (isActual ? 0 : 1) : 0);
                     fundNavMapper.insert(entity);
@@ -597,7 +795,7 @@ public class DataSchedulerService {
      * 实际涨幅抓取调度器：每2秒执行一次
      * 交易日 9:25-22:00 期间检查是否有基金发布了实际涨幅，有则更新
      */
-    @Scheduled(fixedRate = 2000)
+    @Scheduled(fixedRate = 30000)
     public void fetchActualNavScheduler() {
         // 非交易日不抓取
         if (!tradingDayUtil.isTradingDay(LocalDate.now())) {
@@ -809,8 +1007,7 @@ public class DataSchedulerService {
                     .GET()
                     .build();
 
-            java.net.http.HttpResponse<String> response = java.net.http.HttpClient.newHttpClient()
-                    .send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            java.net.http.HttpResponse<String> response = HTTP_CLIENT.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
             String body = response.body();
 
             com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(body);
@@ -834,6 +1031,121 @@ public class DataSchedulerService {
         }
 
         return result;
+    }
+
+    /**
+     * 批量获取基金净值数据（公开方法，供 WatchlistController 和 FundDataService 调用）
+     *
+     * <p>一次请求可获取50只基金数据，自动分批处理。</p>
+     * <p>返回格式：Map<基金代码, Map<navDate, dailyReturn, nav, cumNav>></p>
+     *
+     * @param fundCodes 基金代码列表
+     * @return 基金净值数据
+     */
+    public Map<String, Map<String, String>> fetchBatchNavDataForCodes(List<String> fundCodes) {
+        Map<String, Map<String, String>> result = new java.util.HashMap<>();
+        if (fundCodes == null || fundCodes.isEmpty()) return result;
+
+        // 分批处理（每批最多50只）
+        int batchSize = 50;
+        for (int i = 0; i < fundCodes.size(); i += batchSize) {
+            List<String> batch = fundCodes.subList(i, Math.min(i + batchSize, fundCodes.size()));
+            try {
+                Map<String, Map<String, String>> batchResult = fetchBatchNavData(batch);
+                result.putAll(batchResult);
+            } catch (Exception e) {
+                log.debug("批量获取基金净值失败 (batch {}): {}", i / batchSize, e.getMessage());
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 批量获取基金历史净值数据（用于填充缺失的周期收益计算数据）
+     *
+     * <p>从东方财富历史净值API获取指定日期的NAV数据，用于计算1月/1年等周期收益。</p>
+     * <p>只获取缺失的日期数据，避免重复请求。</p>
+     *
+     * @param fundCodes 基金代码列表
+     * @param targetDates 目标日期列表（如30天前、365天前）
+     * @return 更新的记录数
+     */
+    public int fetchHistoricalNavForPeriodReturns(List<String> fundCodes, List<LocalDate> targetDates) {
+        if (fundCodes == null || fundCodes.isEmpty() || targetDates == null || targetDates.isEmpty()) {
+            return 0;
+        }
+
+        int totalUpdated = 0;
+        for (LocalDate targetDate : targetDates) {
+            // 检查哪些基金缺少该日期的NAV数据
+            List<String> missingCodes = new java.util.ArrayList<>();
+            for (String code : fundCodes) {
+                FundNavEntity existing = fundNavMapper.selectOne(
+                        new QueryWrapper<FundNavEntity>()
+                                .eq("fund_code", code)
+                                .eq("nav_date", targetDate)
+                                .last("LIMIT 1"));
+                if (existing == null || existing.getUnitNav() == null || existing.getUnitNav().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                    missingCodes.add(code);
+                }
+            }
+
+            if (missingCodes.isEmpty()) continue;
+
+            log.info("获取 {} 只基金在 {} 的历史NAV数据", missingCodes.size(), targetDate);
+
+            // 使用历史净值API获取指定日期的数据
+            int updated = 0;
+            for (String code : missingCodes) {
+                try {
+                    // 使用历史净值API获取指定日期附近的数据
+                    List<FundNav> historyNavs = eastMoneyAdapter.fetchNavHistory(code, targetDate.minusDays(5));
+                    for (FundNav nav : historyNavs) {
+                        if (nav.navDate() != null && nav.unitNav() != null) {
+                            // 检查返回的日期是否在目标日期附近（±3天）
+                            long daysDiff = java.time.temporal.ChronoUnit.DAYS.between(nav.navDate(), targetDate);
+                            if (Math.abs(daysDiff) <= 3) {
+                                // 更新或插入NAV数据
+                                FundNavEntity existing = fundNavMapper.selectOne(
+                                        new QueryWrapper<FundNavEntity>()
+                                                .eq("fund_code", code)
+                                                .eq("nav_date", nav.navDate())
+                                                .last("LIMIT 1"));
+                                if (existing != null) {
+                                    if (existing.getUnitNav() == null || existing.getUnitNav().compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                                        existing.setUnitNav(nav.unitNav());
+                                        fundNavMapper.updateById(existing);
+                                        updated++;
+                                    }
+                                } else {
+                                    FundNavEntity newNav = new FundNavEntity();
+                                    newNav.setFundCode(code);
+                                    newNav.setNavDate(nav.navDate());
+                                    newNav.setUnitNav(nav.unitNav());
+                                    newNav.setCumNav(nav.cumNav());
+                                    newNav.setDailyReturn(nav.dailyReturn());
+                                    newNav.setIsEstimate(0);
+                                    fundNavMapper.insert(newNav);
+                                    updated++;
+                                }
+                                break; // 找到目标日期附近的数据就停止
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    log.debug("获取基金 {} 历史NAV失败: {}", code, e.getMessage());
+                }
+                // 限制API调用频率，避免被封
+                if (updated % 10 == 0 && updated > 0) {
+                    try { Thread.sleep(100); } catch (InterruptedException ignored) {}
+                }
+            }
+            totalUpdated += updated;
+            log.info("更新 {} 只基金在 {} 的NAV数据", updated, targetDate);
+        }
+
+        return totalUpdated;
     }
 
     /**
@@ -999,6 +1311,24 @@ public class DataSchedulerService {
         }
     }
 
+    /**
+     * 每日21:00更新模拟账户持仓
+     * 延迟到21:00执行，等待更多基金实际净值数据发布（19:00-22:00期间陆续发布）
+     */
+    @Scheduled(cron = "0 0 21 * * MON-FRI")
+    public void updateSimulationPositions() {
+        LocalDate today = LocalDate.now();
+        if (!tradingDayUtil.isTradingDay(today)) {
+            return;
+        }
+        try {
+            simulationService.updatePositionsAfterClose();
+            log.info("模拟账户持仓更新完成");
+        } catch (Exception e) {
+            log.error("模拟账户持仓更新失败", e);
+        }
+    }
+
     private void ensureFundInfoExists(String fundCode, String fundName, String fundTypeStr) {
         FundInfoEntity existing = fundInfoMapper.selectOne(
                 new QueryWrapper<FundInfoEntity>().eq("fund_code", fundCode));
@@ -1041,10 +1371,7 @@ public class DataSchedulerService {
                     .GET()
                     .build();
 
-            java.net.http.HttpResponse<String> response = java.net.http.HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(15))
-                    .build()
-                    .send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
+            java.net.http.HttpResponse<String> response = HTTP_CLIENT.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
             String body = response.body();
 
             java.util.regex.Pattern dataPattern = java.util.regex.Pattern.compile("datas:\\[(.*?)\\]", java.util.regex.Pattern.DOTALL);
@@ -1058,16 +1385,20 @@ public class DataSchedulerService {
                 while (itemMatcher.find()) {
                     String row = itemMatcher.group(1);
                     String[] fields = row.split(",");
-                    if (fields.length >= 10) {
+                    // 东方财富排行榜 API 字段顺序:
+                    // [0]=基金代码, [1]=基金名称, [2]=基金类型代码, [3]=净值日期, [4]=单位净值, [5]=累计净值, [6]=日增长率
+                    if (fields.length >= 7) {
                         Map<String, String> fund = new java.util.LinkedHashMap<>();
                         fund.put("fundCode", fields[0]);
                         fund.put("fundName", fields[1]);
-                        fund.put("fundType", fields.length > 3 ? fields[3] : "");
-                        fund.put("dailyReturn", fields.length > 6 ? fields[6] : "");
-                        // 提取净值日期（fields[3] 格式如 "2026-06-18"）
-                        if (fields.length > 3 && fields[3].matches("\\d{4}-\\d{2}-\\d{2}")) {
+                        // fields[2] 是基金类型代码（gp/hh/zq/hb/qdii），不是日期
+                        fund.put("fundType", fields[2]);
+                        // fields[3] 是净值日期（格式如 "2026-06-18"）
+                        if (fields[3].matches("\\d{4}-\\d{2}-\\d{2}")) {
                             fund.put("navDate", fields[3]);
                         }
+                        // fields[6] 是日增长率（百分比）
+                        fund.put("dailyReturn", fields[6]);
                         result.add(fund);
                     }
                 }
@@ -1137,7 +1468,7 @@ public class DataSchedulerService {
      * 使用腾讯基金API批量获取，一次50只，356只QDII基金约7秒遍历一轮
      * 比逐只调用东方财富历史净值API快得多
      */
-    @Scheduled(fixedRate = 10000)
+    @Scheduled(fixedRate = 60000)
     public void refreshQDIIFunds() {
         if (!tradingDayUtil.isTradingDay(LocalDate.now())) {
             return;
@@ -1281,12 +1612,11 @@ public class DataSchedulerService {
 
             if (!fundsToUpdate.isEmpty()) {
                 AtomicInteger estimateUpdated = new AtomicInteger(0);
-                // 并发计算每只基金的估值（基于持仓+实时行情）
-                java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(10);
+                // 并发计算每只基金的估值（基于持仓+实时行情，使用共享线程池）
                 try {
                     List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
                     for (String fundCode : fundsToUpdate) {
-                        futures.add(executor.submit(() -> {
+                        futures.add(qdiiExecutor.submit(() -> {
                             try {
                                 // 基于持仓自主计算估值（读取最新持仓 + 腾讯实时行情）
                                 BigDecimal estimateReturn = fundDataService.calculateEstimateFromHoldings(fundCode);
@@ -1321,19 +1651,10 @@ public class DataSchedulerService {
                         }));
                     }
                     for (java.util.concurrent.Future<?> f : futures) {
-                        try { f.get(); } catch (Exception ignored) {}
+                        try { f.get(30, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
                     }
-                } finally {
-                    executor.shutdown();
-                    try {
-                        // 等待所有任务完成，最多60秒
-                        if (!executor.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS)) {
-                            executor.shutdownNow();
-                        }
-                    } catch (InterruptedException e) {
-                        executor.shutdownNow();
-                        Thread.currentThread().interrupt();
-                    }
+                } catch (Exception e) {
+                    log.warn("QDII估值计算异常: {}", e.getMessage());
                 }
                 if (estimateUpdated.get() > 0) {
                     log.info("QDII基金当日估值更新(持仓计算): {} 只 (共{}只)", estimateUpdated.get(), fundsToUpdate.size());

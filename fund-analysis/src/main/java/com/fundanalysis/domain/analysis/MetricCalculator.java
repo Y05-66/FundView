@@ -9,7 +9,16 @@ package com.fundanalysis.domain.analysis;
  */
 public interface MetricCalculator<T> {
 
+    /**
+     * 获取指标名称
+     * @return 指标标识名称
+     */
     String name();
 
+    /**
+     * 执行指标计算
+     * @param context 计算上下文，包含基金信息、净值序列、基准数据等
+     * @return 计算结果
+     */
     T calculate(CalculationContext context);
 }
