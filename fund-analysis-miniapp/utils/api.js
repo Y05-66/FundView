@@ -149,13 +149,22 @@ function getFundEstimate(code) {
 }
 
 /**
+ * 获取基金盘前/集合竞价估值
+ * @param {string} code - 基金代码
+ * @returns {Promise} 盘前估值数据
+ */
+function getFundPreMarketEstimate(code) {
+  return get('/funds/' + code + '/pre-market-estimate')
+}
+
+/**
  * 采集基金持仓数据
  * 采集成功后自动清除持仓缓存，确保下次 fetchHoldings 获取最新数据
  * @param {string} code - 基金代码
  * @returns {Promise} 采集结果
  */
 function collectHoldings(code) {
-  return post('/admin/collect/holding/' + code).then(res => {
+  return post('/funds/' + code + '/collect-holding').then(res => {
     removeCache('/funds/' + code + '/holding-quotes')
     removeCache('/funds/' + code + '/holding')
     return res
@@ -278,6 +287,27 @@ function updateHolding(code, amount) {
 // Market endpoints
 function getCommodities() {
   return get('/market/commodities')
+}
+
+// US Market endpoints
+function getUSSession() {
+  return get('/market/us/session')
+}
+
+function getUSIndices() {
+  return get('/market/us/indices')
+}
+
+function getUSFunds(limit) {
+  return get('/market/us/funds', { limit: limit || 50 })
+}
+
+function getUSIndexTrend(secid) {
+  return get('/market/us/indices/' + secid + '/trend')
+}
+
+function getUSIndexKline(secid, params) {
+  return get('/market/us/indices/' + secid + '/kline', params)
 }
 
 function getMarketIndices() {
@@ -708,15 +738,31 @@ function getSectorHeatmap(params) {
   return get('/market/sector-heatmap', params)
 }
 
+// ========== 用户自选美股基金 ==========
+
+function getMyUSFunds() {
+  return get('/market/us/my-funds')
+}
+
+function addMyUSFund(fundCode, fundName) {
+  return post('/market/us/my-funds?fundCode=' + fundCode + '&fundName=' + encodeURIComponent(fundName || ''))
+}
+
+function removeMyUSFund(fundCode) {
+  return del('/market/us/my-funds/' + fundCode)
+}
+
 module.exports = {
   getFundList, getFundDetail, getFundNav, getSparklineData, getDrawdownData, searchFunds, getSuggestions,
   getPerformance, getRiskMetrics, getHealthScore, getBatchAnalysis, compareFunds,
   getRankings,
-  getFundHoldings, getFundHoldingsWithQuotes, getFundEstimate, collectHoldings,
+  getFundHoldings, getFundHoldingsWithQuotes, getFundEstimate, getFundPreMarketEstimate, collectHoldings,
   getWatchlist, addToWatchlist, removeFromWatchlist, checkWatchlist, getWatchlistEstimates, getWatchlistProfitCalendar,
   setAutoInvest, cancelAutoInvest, toggleAutoInvest,
   buyFund, cancelPurchase, getPendingPurchases, updateHolding,
   getCommodities, getMarketIndices, getMarketIndexKline, getMarketIndexTrend, getMarketIndexMinute,
+  getUSSession, getUSIndices, getUSFunds, getUSIndexTrend, getUSIndexKline,
+  getMyUSFunds, addMyUSFund, removeMyUSFund,
   getClassification, getSectorPerformance,
   login, register, getProfile, updateProfile,
   uploadAvatar,

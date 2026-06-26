@@ -49,15 +49,19 @@
       <!-- Real-time Estimate Banner -->
       <div class="estimate-banner" v-if="estimate && estimate.dailyReturn">
         <div class="estimate-status">
-          <span v-if="estimate.isEstimate === 'true'" class="status-badge estimate">实时估值</span>
+          <span v-if="preMarketEstimate && preMarketEstimate.sessionType === 'PRE_MARKET'" class="status-badge pre-market">美股盘前估值</span>
+          <span v-else-if="preMarketEstimate && preMarketEstimate.sessionType === 'AFTER_HOURS'" class="status-badge after-hours">美股盘后估值</span>
+          <span v-else-if="preMarketEstimate && preMarketEstimate.sessionType === 'AUCTION'" class="status-badge auction">A股集合竞价估值</span>
+          <span v-else-if="preMarketEstimate && preMarketEstimate.sessionType === 'TRADING'" class="status-badge estimate">A股盘中估值</span>
+          <span v-else-if="estimate.isEstimate === 'true'" class="status-badge estimate">实时估值</span>
           <span v-else-if="estimate.dataDate && estimate.dataDate !== today" class="status-badge date">{{ formatDate(estimate.dataDate) }} 净值</span>
           <span v-else class="status-badge actual">实际净值</span>
         </div>
         <div class="estimate-grid">
           <div class="estimate-item">
-            <div class="estimate-label">{{ estimate.isEstimate === 'true' ? '估值涨幅' : '涨幅' }}</div>
-            <div class="estimate-value" :class="Number(estimate.dailyReturn) >= 0 ? 'text-rise' : 'text-fall'">
-              {{ formatEstimateReturn(estimate.dailyReturn) }}
+            <div class="estimate-label">{{ preMarketEstimate ? (preMarketEstimate.sessionLabel || '盘前') + '涨幅' : (estimate.isEstimate === 'true' ? '估值涨幅' : '涨幅') }}</div>
+            <div class="estimate-value" :class="Number(preMarketEstimate ? preMarketEstimate.estimateReturn : estimate.dailyReturn) >= 0 ? 'text-rise' : 'text-fall'">
+              {{ formatEstimateReturn(preMarketEstimate ? preMarketEstimate.estimateReturn : estimate.dailyReturn) }}
             </div>
           </div>
           <div class="estimate-item">
@@ -66,7 +70,7 @@
           </div>
           <div class="estimate-item">
             <div class="estimate-label">更新时间</div>
-            <div class="estimate-value time-value">{{ estimate.updateTime || '-' }}</div>
+            <div class="estimate-value time-value">{{ preMarketEstimate ? preMarketEstimate.updateTime : estimate.updateTime || '-' }}</div>
           </div>
         </div>
       </div>
@@ -696,7 +700,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick, h } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   getFundDetail, getFundNav, getPerformance, getRiskMetrics, getHealthScore, getBatchAnalysis,
-  getFundHoldingsWithQuotes, getFundEstimate, addToWatchlist, removeFromWatchlist, checkWatchlist,
+  getFundHoldingsWithQuotes, getFundEstimate, getFundPreMarketEstimate, addToWatchlist, removeFromWatchlist, checkWatchlist,
   collectHoldings, getWatchlist, buyFund, cancelPurchase, getPendingPurchases, updateHolding,
   setAutoInvest, cancelAutoInvest, toggleAutoInvest,
   getPercentile, getSimilarFunds, getDrawdownData, getBenchmarkComparison
@@ -736,6 +740,7 @@ const holdingsLoaded = ref(false)
 const percentileLoaded = ref(false)
 const drawdownLoaded = ref(false)
 const estimate = ref(null)
+const preMarketEstimate = ref(null)
 const isWatchlisted = ref(false)
 let estimateTimer = null
 
@@ -1031,6 +1036,18 @@ async function fetchEstimate() {
       estimate.value = res
     }
   } catch (e) { console.error(e) }
+
+  // 同时获取盘前估值数据
+  try {
+    const preMarketRes = await getFundPreMarketEstimate(code.value)
+    if (preMarketRes && preMarketRes.estimateReturn !== null && preMarketRes.sessionType !== 'CLOSED') {
+      preMarketEstimate.value = preMarketRes
+    } else {
+      preMarketEstimate.value = null
+    }
+  } catch (e) {
+    preMarketEstimate.value = null
+  }
 }
 
 async function fetchPercentile() {
@@ -2134,6 +2151,24 @@ onUnmounted(() => {
   background: rgba(79, 142, 255, 0.12);
   color: #4f8eff;
   border: 1px solid rgba(79, 142, 255, 0.2);
+}
+
+.status-badge.pre-market {
+  background: rgba(168, 85, 247, 0.12);
+  color: #a855f7;
+  border: 1px solid rgba(168, 85, 247, 0.2);
+}
+
+.status-badge.after-hours {
+  background: rgba(236, 72, 153, 0.12);
+  color: #ec4899;
+  border: 1px solid rgba(236, 72, 153, 0.2);
+}
+
+.status-badge.auction {
+  background: rgba(245, 158, 11, 0.12);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.2);
 }
 
 .estimate-grid {

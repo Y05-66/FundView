@@ -98,6 +98,12 @@ const routes = [
         meta: { title: '大宗行情' }
       },
       {
+        path: 'us-market',
+        name: 'USMarket',
+        component: () => import('@/views/market/USMarket.vue'),
+        meta: { title: '美股行情' }
+      },
+      {
         path: 'profile',
         name: 'Profile',
         component: () => import('@/views/user/Profile.vue'),

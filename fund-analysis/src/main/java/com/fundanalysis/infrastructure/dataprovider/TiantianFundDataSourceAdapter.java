@@ -3,9 +3,11 @@ package com.fundanalysis.infrastructure.dataprovider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fundanalysis.application.port.FundDataSourcePort;
+import com.fundanalysis.common.util.TradingDayUtil;
 import com.fundanalysis.domain.model.FundHolding;
 import com.fundanalysis.domain.model.FundInfo;
 import com.fundanalysis.domain.model.FundNav;
+import com.fundanalysis.domain.model.StockPreMarketQuote;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -69,6 +71,12 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
 
     /** Jackson JSON 序列化/反序列化器 */
     private final ObjectMapper objectMapper;
+
+    /** 新浪财经盘前数据适配器 */
+    private final SinaFinanceDataSourceAdapter sinaFinanceAdapter;
+
+    /** 交易日工具类 */
+    private final TradingDayUtil tradingDayUtil;
 
     /**
      * 全局共享的 Java 21 HttpClient 实例。
@@ -793,6 +801,104 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
         }
 
         return result;
+    }
+
+    @Override
+    public Map<String, StockPreMarketQuote> fetchPreMarketStockQuotes(List<String> stockCodes) {
+        Map<String, StockPreMarketQuote> result = new HashMap<>();
+        if (stockCodes == null || stockCodes.isEmpty()) return result;
+
+        // 优先使用新浪财经（盘前数据最准确）
+        try {
+            result = sinaFinanceAdapter.fetchPreMarketQuotes(stockCodes);
+            if (!result.isEmpty()) {
+                log.info("Fetched {} pre-market quotes from Sina", result.size());
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("Sina pre-market quotes failed: {}", e.getMessage());
+        }
+
+        // 新浪失败时，使用腾讯+东方财富作为备选
+        // 按市场分离
+        List<String> aShareCodes = new ArrayList<>();
+        List<String> usShareCodes = new ArrayList<>();
+        for (String code : stockCodes) {
+            if (code.matches("^[A-Z]{1,5}$")) {
+                usShareCodes.add(code);
+            } else if (code.matches("^\\d{6}$")) {
+                aShareCodes.add(code);
+            }
+        }
+
+        // 获取A股行情（集合竞价时段返回竞价价格）
+        if (!aShareCodes.isEmpty()) {
+            // 检测当前A股交易时段
+            TradingDayUtil.AShareSession aSession = tradingDayUtil.getAShareSession();
+            String aSessionType;
+            switch (aSession) {
+                case AUCTION -> aSessionType = "AUCTION";
+                case TRADING -> aSessionType = "TRADING";
+                default -> aSessionType = "CLOSED";
+            }
+
+            Map<String, Map<String, String>> aQuotes = fetchAShareQuotes(aShareCodes);
+            for (Map.Entry<String, Map<String, String>> entry : aQuotes.entrySet()) {
+                Map<String, String> q = entry.getValue();
+                BigDecimal price = parseBigDecimal(q.get("price"));
+                BigDecimal changePct = parseBigDecimal(q.get("changePct"));
+                BigDecimal changeAmt = parseBigDecimal(q.get("changeAmt"));
+                if (price != null) {
+                    result.put(entry.getKey(), new StockPreMarketQuote(
+                            entry.getKey(), q.getOrDefault("name", ""),
+                            price, null, changeAmt, changePct,
+                            aSessionType, "eastmoney"
+                    ));
+                }
+            }
+        }
+
+        // 获取美股行情（盘前/盘后时段腾讯API可能返回对应价格）
+        if (!usShareCodes.isEmpty()) {
+            // 检测当前美股交易时段
+            TradingDayUtil.UsSession usSession = tradingDayUtil.getUsSession();
+            String usSessionType;
+            switch (usSession) {
+                case PRE_MARKET -> usSessionType = "PRE_MARKET";
+                case REGULAR -> usSessionType = "REGULAR";
+                case AFTER_HOURS -> usSessionType = "AFTER_HOURS";
+                default -> usSessionType = "CLOSED";
+            }
+
+            Map<String, Map<String, String>> usQuotes = fetchUSShareQuotes(usShareCodes);
+            for (Map.Entry<String, Map<String, String>> entry : usQuotes.entrySet()) {
+                Map<String, String> q = entry.getValue();
+                BigDecimal price = parseBigDecimal(q.get("price"));
+                BigDecimal changePct = parseBigDecimal(q.get("changePct"));
+                BigDecimal changeAmt = parseBigDecimal(q.get("changeAmt"));
+                if (price != null) {
+                    result.put(entry.getKey(), new StockPreMarketQuote(
+                            entry.getKey(), q.getOrDefault("name", ""),
+                            price, null, changeAmt, changePct,
+                            usSessionType, "tencent"
+                    ));
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * 安全解析BigDecimal
+     */
+    private BigDecimal parseBigDecimal(String value) {
+        if (value == null || value.isEmpty() || value.equals("-")) return null;
+        try {
+            return new BigDecimal(value.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     @Override
@@ -2173,7 +2279,66 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             klineCache.put(cacheKey, new CachedKline(result, System.currentTimeMillis()));
             log.info("Fetched {} kline records for {} ({} days)", result.size(), secid, days);
         } catch (Exception e) {
-            log.error("Failed to fetch kline for {}", secid, e);
+            log.warn("East Money kline failed for {}, trying Tencent: {}", secid, e.getMessage());
+            result = fetchKlineFromTencent(secid, days);
+        }
+        return result;
+    }
+
+    /**
+     * 从腾讯API获取K线数据（备选方案）
+     */
+    private List<Map<String, String>> fetchKlineFromTencent(String secid, int days) {
+        List<Map<String, String>> result = new ArrayList<>();
+        try {
+            String tencentCode = toTencentCode(secid);
+            String url = String.format(
+                    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=%s,day,,,%d,qfq",
+                    tencentCode, days);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String body = response.body();
+            if (body == null || body.isBlank()) return result;
+
+            JsonNode root = objectMapper.readTree(body);
+            JsonNode data = root.get("data");
+            if (data == null) return result;
+
+            // 遍历所有key找到day数据
+            data.fields().forEachRemaining(entry -> {
+                JsonNode stockData = entry.getValue();
+                if (stockData.has("day")) {
+                    JsonNode dayArray = stockData.get("day");
+                    for (JsonNode day : dayArray) {
+                        if (day.isArray() && day.size() >= 5) {
+                            Map<String, String> record = new LinkedHashMap<>();
+                            record.put("date", day.get(0).asText());
+                            record.put("open", day.get(1).asText());
+                            record.put("close", day.get(2).asText());
+                            record.put("high", day.get(3).asText());
+                            record.put("low", day.get(4).asText());
+                            record.put("volume", day.size() > 5 ? day.get(5).asText() : "0");
+                            record.put("amount", "0");
+                            synchronized (result) {
+                                result.add(record);
+                            }
+                        }
+                    }
+                }
+            });
+
+            if (!result.isEmpty()) {
+                log.info("Fetched {} kline records from Tencent for {}", result.size(), secid);
+            }
+        } catch (Exception e) {
+            log.warn("Tencent kline also failed for {}: {}", secid, e.getMessage());
         }
         return result;
     }
@@ -2448,15 +2613,6 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             case "8" -> "QDII";
             default -> "未知";
         };
-    }
-
-    private BigDecimal parseBigDecimal(String value) {
-        if (value == null || value.isBlank() || value.equals("---")) return null;
-        try {
-            return new BigDecimal(value.replace("%", "").trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 
     @Override

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fundanalysis.api.web.DataUpdateWebSocketHandler;
 import com.fundanalysis.application.port.FundDataSourcePort;
 import com.fundanalysis.common.util.TradingDayUtil;
+import com.fundanalysis.common.util.TradingDayUtil.UsSession;
 import com.fundanalysis.domain.model.FundNav;
 import com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter;
 import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
@@ -1574,19 +1575,23 @@ public class DataSchedulerService {
             // 东方财富估值API对QDII基金计算不准确（可能使用过时持仓数据）
             // 改为自主计算：读取基金最新持仓 + 腾讯实时股票行情 → 加权平均涨幅
             //
-            // 更新策略：
-            // - 美股开盘期间：更新所有QDII基金估值（实时跟踪美股涨跌）
-            // - 美股收盘期间：只更新没有今天估值的基金（补充缺失数据）
+            // 更新策略（按美股交易时段）：
+            // - 盘前/盘中/盘后：更新所有QDII基金估值（实时跟踪美股涨跌）
+            // - 休市期间：只更新没有今天估值的基金（补充缺失数据）
             LocalDate todayForEstimate = LocalDate.now();
 
-            // 判断美股是否开盘（美东时间9:30-16:00 = 北京时间21:30-04:00夏令时）
-            boolean isUsMarketOpen = isUsMarketOpenForQDII();
+            // 判断美股当前交易时段
+            UsSession usSession = tradingDayUtil.getUsSession();
+            boolean isUsActive = usSession == UsSession.PRE_MARKET
+                    || usSession == UsSession.REGULAR
+                    || usSession == UsSession.AFTER_HOURS;
             List<String> fundsToUpdate;
-            if (isUsMarketOpen) {
-                // 美股开盘：更新所有QDII基金估值，实时跟踪美股涨跌
+            if (isUsActive) {
+                // 美股有交易活动（盘前/盘中/盘后）：更新所有QDII基金估值
+                log.debug("美股{}时段，更新全部QDII基金估值", usSession.getLabel());
                 fundsToUpdate = codes;
             } else {
-                // 美股收盘：只更新没有今天估值的基金（补充缺失数据）
+                // 美股休市：只更新没有今天估值的基金（补充缺失数据）
                 QueryWrapper<FundNavEntity> staleQuery = new QueryWrapper<>();
                 staleQuery.in("fund_code", codes)
                         .eq("nav_date", todayForEstimate)
@@ -1618,8 +1623,24 @@ public class DataSchedulerService {
                     for (String fundCode : fundsToUpdate) {
                         futures.add(qdiiExecutor.submit(() -> {
                             try {
-                                // 基于持仓自主计算估值（读取最新持仓 + 腾讯实时行情）
-                                BigDecimal estimateReturn = fundDataService.calculateEstimateFromHoldings(fundCode);
+                                // 基于持仓自主计算估值
+                                // 盘前/盘后时段优先使用盘前报价数据（新浪财经等）
+                                BigDecimal estimateReturn = null;
+                                if (usSession == UsSession.PRE_MARKET || usSession == UsSession.AFTER_HOURS) {
+                                    try {
+                                        Map<String, Object> preMarketResult = fundDataService.calculatePreMarketEstimateFromHoldings(fundCode);
+                                        Object preMarketReturn = preMarketResult.get("estimateReturn");
+                                        if (preMarketReturn instanceof BigDecimal bd && bd.compareTo(BigDecimal.ZERO) != 0) {
+                                            estimateReturn = bd;
+                                        }
+                                    } catch (Exception e) {
+                                        log.debug("QDII盘前估值失败 {}，回退到普通估值: {}", fundCode, e.getMessage());
+                                    }
+                                }
+                                // 盘中或盘前估算失败时，使用普通估算
+                                if (estimateReturn == null) {
+                                    estimateReturn = fundDataService.calculateEstimateFromHoldings(fundCode);
+                                }
                                 if (estimateReturn == null) return;
 
                                 FundNavEntity existingToday = fundNavMapper.selectOne(

@@ -1,0 +1,460 @@
+/* 美股行情页面样式 */
+
+.page {
+  min-height: 100vh;
+  padding: 16rpx 24rpx;
+  padding-bottom: 40rpx;
+}
+
+/* 时段指示器 */
+.session-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 28rpx;
+  border-radius: 16rpx;
+  margin-bottom: 24rpx;
+  border-left: 6rpx solid;
+  background: var(--card-bg, rgba(16, 16, 24, 0.8));
+}
+
+.session-banner.pre-market { border-left-color: #fa8c16; }
+.session-banner.regular { border-left-color: #52c41a; }
+.session-banner.after-hours { border-left-color: #4f8eff; }
+.session-banner.closed { border-left-color: #8b8b9e; }
+
+.session-info {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.session-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+}
+
+.session-dot.pre-market { background: #fa8c16; }
+.session-dot.regular { background: #52c41a; }
+.session-dot.after-hours { background: #4f8eff; }
+.session-dot.closed { background: #8b8b9e; }
+
+.session-label {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.session-time {
+  font-size: 24rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+/* 区块通用 */
+.section {
+  margin-bottom: 24rpx;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 8rpx;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.live-tag {
+  font-size: 22rpx;
+  color: #f5222d;
+  background: rgba(245, 34, 45, 0.1);
+  padding: 4rpx 16rpx;
+  border-radius: 20rpx;
+  font-weight: 600;
+}
+
+.closed-tag {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+  background: rgba(255, 255, 255, 0.04);
+  padding: 4rpx 16rpx;
+  border-radius: 20rpx;
+}
+
+.add-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  background: rgba(79, 142, 255, 0.1);
+  border: 1rpx solid rgba(79, 142, 255, 0.3);
+  border-radius: 12rpx;
+  padding: 8rpx 20rpx;
+}
+
+.add-icon {
+  font-size: 28rpx;
+  color: #4f8eff;
+  font-weight: 600;
+}
+
+.add-text {
+  font-size: 24rpx;
+  color: #4f8eff;
+}
+
+.empty-hint {
+  text-align: center;
+  color: var(--text-secondary, #8b8b9e);
+  padding: 60rpx 0;
+  font-size: 26rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.empty-icon {
+  font-size: 80rpx;
+}
+
+.empty-text {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.empty-desc {
+  font-size: 24rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+/* 指数卡片网格 */
+.indices-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.index-card {
+  flex: 1;
+  min-width: 200rpx;
+  background: var(--card-bg, rgba(16, 16, 24, 0.8));
+  border: 1rpx solid rgba(255, 255, 255, 0.06);
+  border-radius: 16rpx;
+  padding: 20rpx;
+  position: relative;
+  overflow: hidden;
+}
+
+.index-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.index-name {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.index-badge {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.badge-rise {
+  background: rgba(245, 34, 45, 0.12);
+  color: #f5222d;
+}
+
+.badge-fall {
+  background: rgba(82, 196, 26, 0.12);
+  color: #52c41a;
+}
+
+.index-price {
+  font-size: 40rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  margin-bottom: 12rpx;
+}
+
+.index-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.index-amt-label {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.index-amt {
+  font-size: 24rpx;
+  font-weight: 600;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.card-bar {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 6rpx;
+}
+
+.bar-rise {
+  background: linear-gradient(90deg, transparent, #f5222d);
+}
+
+.bar-fall {
+  background: linear-gradient(90deg, transparent, #52c41a);
+}
+
+/* K线图 */
+.kline-section {
+  background: var(--card-bg, rgba(16, 16, 24, 0.8));
+  border-radius: 16rpx;
+  padding: 16rpx;
+}
+
+.kline-wrap {
+  width: 100%;
+  height: 400rpx;
+}
+
+/* 基金列表 */
+.fund-list {
+  background: var(--card-bg, rgba(16, 16, 24, 0.8));
+  border-radius: 16rpx;
+  overflow: hidden;
+}
+
+.fund-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24rpx 28rpx;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.fund-item:last-child {
+  border-bottom: none;
+}
+
+.fund-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.fund-name {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-primary, #e8e8f0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fund-code {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.fund-right {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  flex-shrink: 0;
+  margin-left: 24rpx;
+}
+
+.fund-return {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4rpx;
+}
+
+.return-value {
+  font-size: 30rpx;
+  font-weight: 700;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+}
+
+.return-label {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.return-label.pre-market-label {
+  color: #a855f7;
+}
+
+.return-label.after-hours-label {
+  color: #ec4899;
+}
+
+.return-label.auction-label {
+  color: #f59e0b;
+}
+
+.remove-btn {
+  width: 48rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.remove-icon {
+  font-size: 36rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+/* 搜索弹窗 */
+.search-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+}
+
+.search-dialog {
+  width: 100%;
+  max-height: 80vh;
+  background: var(--card-bg, #1a1a2e);
+  border-radius: 24rpx 24rpx 0 0;
+  padding: 24rpx;
+}
+
+.search-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 24rpx;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.06);
+}
+
+.search-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.search-close {
+  font-size: 40rpx;
+  color: var(--text-secondary, #8b8b9e);
+  padding: 8rpx;
+}
+
+.search-box {
+  padding: 24rpx 0;
+}
+
+.search-input {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1rpx solid rgba(255, 255, 255, 0.08);
+  border-radius: 12rpx;
+  padding: 16rpx 24rpx;
+  font-size: 28rpx;
+  color: var(--text-primary, #e8e8f0);
+}
+
+.search-results {
+  max-height: 50vh;
+}
+
+.search-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 8rpx;
+  border-bottom: 1rpx solid rgba(255, 255, 255, 0.04);
+}
+
+.search-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.search-item-name {
+  font-size: 28rpx;
+  color: var(--text-primary, #e8e8f0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-item-code {
+  font-size: 22rpx;
+  color: var(--text-secondary, #8b8b9e);
+}
+
+.search-item-add {
+  font-size: 24rpx;
+  color: #4f8eff;
+  padding: 8rpx 16rpx;
+}
+
+.search-empty {
+  text-align: center;
+  padding: 60rpx 0;
+  color: var(--text-secondary, #8b8b9e);
+  font-size: 26rpx;
+}
+
+.search-hint {
+  padding: 24rpx 0;
+}
+
+.hint-title {
+  font-size: 24rpx;
+  color: var(--text-secondary, #8b8b9e);
+  margin-bottom: 16rpx;
+}
+
+.hint-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.hint-tag {
+  padding: 12rpx 24rpx;
+  background: rgba(79, 142, 255, 0.1);
+  border: 1rpx solid rgba(79, 142, 255, 0.2);
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  color: #4f8eff;
+}
+
+/* 涨跌颜色 */
+.text-rise {
+  color: #f5222d;
+}
+
+.text-fall {
+  color: #52c41a;
+}

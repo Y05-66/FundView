@@ -3,6 +3,7 @@ package com.fundanalysis.application.port;
 import com.fundanalysis.domain.model.FundHolding;
 import com.fundanalysis.domain.model.FundInfo;
 import com.fundanalysis.domain.model.FundNav;
+import com.fundanalysis.domain.model.StockPreMarketQuote;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -124,6 +125,16 @@ public interface FundDataSourcePort {
      * @return list of fund data with fundCode, fundName, fundType, dailyReturn
      */
     List<Map<String, String>> fetchHotFunds(int limit);
+
+    /**
+     * 获取股票盘前/集合竞价报价
+     * <p>在美股盘前时段获取盘前交易价格，在A股集合竞价时段获取竞价价格。
+     * 支持多数据源自动降级：新浪财经 → 腾讯 → 东方财富。</p>
+     *
+     * @param stockCodes 股票代码列表
+     * @return Map<stockCode, StockPreMarketQuote> 盘前报价数据
+     */
+    Map<String, StockPreMarketQuote> fetchPreMarketStockQuotes(List<String> stockCodes);
 
     /**
      * 检查数据源是否可用

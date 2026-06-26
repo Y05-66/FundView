@@ -36,6 +36,7 @@
           <el-menu-item index="/thermometer">温度</el-menu-item>
           <el-menu-item index="/commodities">大宗</el-menu-item>
           <el-menu-item index="/sector-rotation">轮动</el-menu-item>
+          <el-menu-item index="/us-market">美股</el-menu-item>
           <el-menu-item index="/simulation">模拟</el-menu-item>
         </el-menu>
         <div class="header-right">

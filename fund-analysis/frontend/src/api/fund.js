@@ -171,6 +171,11 @@ export function getFundEstimate(code) {
   return api.get(`/funds/${code}/estimate`)
 }
 
+// Pre-market estimate (based on holdings pre-market/auction prices)
+export function getFundPreMarketEstimate(code) {
+  return api.get(`/funds/${code}/pre-market-estimate`)
+}
+
 // Sparkline data (7-day NAV trend)
 export function getSparklineData(code) {
   return api.get(`/funds/${code}/sparkline`)
@@ -285,7 +290,7 @@ export function toggleAutoInvest(code) {
 
 // Holdings collection
 export function collectHoldings(code) {
-  return api.post(`/admin/collect/holding/${code}`)
+  return api.post(`/funds/${code}/collect-holding`)
 }
 
 /**
@@ -396,6 +401,44 @@ export function getPreviousDaySameTimeAmount() {
 // Commodities
 export function getCommodities() {
   return api.get('/market/commodities')
+}
+
+// US Market
+export function getUSSession() {
+  return api.get('/market/us/session')
+}
+
+export function getUSIndices() {
+  return api.get('/market/us/indices')
+}
+
+export function getUSFunds(limit = 50) {
+  return api.get('/market/us/funds', { params: { limit } })
+}
+
+export function getUSIndexTrend(secid) {
+  return api.get(`/market/us/indices/${secid}/trend`)
+}
+
+export function getUSIndexKline(secid, params) {
+  return api.get(`/market/us/indices/${secid}/kline`, { params })
+}
+
+export function getUSIndexIntraday(secid) {
+  return api.get(`/market/us/indices/${secid}/intraday`)
+}
+
+// 用户自选美股基金
+export function getMyUSFunds() {
+  return api.get('/market/us/my-funds')
+}
+
+export function addMyUSFund(fundCode, fundName) {
+  return api.post('/market/us/my-funds', null, { params: { fundCode, fundName } })
+}
+
+export function removeMyUSFund(fundCode) {
+  return api.delete(`/market/us/my-funds/${fundCode}`)
 }
 
 // ========== 风格漂移 ==========

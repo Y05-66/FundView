@@ -9,9 +9,11 @@ import com.fundanalysis.api.dto.PageResult;
 import com.fundanalysis.application.port.FundDataSourcePort;
 import com.fundanalysis.common.util.RedisCacheService;
 import com.fundanalysis.common.util.TradingDayUtil;
+import com.fundanalysis.common.util.TradingDayUtil.UsSession;
 import com.fundanalysis.domain.model.FundInfo;
 import com.fundanalysis.domain.model.FundNav;
 import com.fundanalysis.domain.model.FundType;
+import com.fundanalysis.domain.model.StockPreMarketQuote;
 import com.fundanalysis.infrastructure.persistence.converter.FundEntityConverter;
 import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
 import com.fundanalysis.infrastructure.persistence.entity.FundNavEntity;
@@ -461,14 +463,17 @@ public class FundDataService {
 
             // ========== 为有时差的基金（美股/欧洲）查找数据 ==========
             // 美股基金净值有1-2天延迟，需要特殊处理：
-            // - 美股开盘期间：显示今天的估值（实时跟踪美股涨跌）
-            // - 美股收盘期间：显示最近的实际涨幅（基金公司公布的净值）
-            boolean isUsMarketOpen = isUsMarketOpen();
+            // - 美股活跃时段（盘前/盘中/盘后）：显示今天的估值（实时跟踪美股涨跌）
+            // - 美股休市期间：显示最近的实际涨幅（基金公司公布的净值）
+            UsSession usSession = tradingDayUtil.getUsSession();
+            boolean isUsMarketActive = usSession == UsSession.PRE_MARKET
+                    || usSession == UsSession.REGULAR
+                    || usSession == UsSession.AFTER_HOURS;
             for (String code : timezoneLagCodes) {
                 if (dailyReturnMap.containsKey(code)) continue;
 
-                // 美股开盘期间：优先使用今天的估值（由 refreshQDIIFunds 从东方财富估值API获取）
-                if (isUsMarketOpen) {
+                // 美股活跃时段：优先使用今天的估值（由 refreshQDIIFunds 从腾讯API获取）
+                if (isUsMarketActive) {
                     FundNavEntity todayEstimate = fundNavMapper.selectOne(
                             new QueryWrapper<FundNavEntity>()
                                     .eq("fund_code", code)
@@ -1137,19 +1142,10 @@ public class FundDataService {
      * <p>用途：美股开盘期间，自选/排行榜显示今日估值（实时跟踪美股涨跌）；</p>
      * <p>美股收盘期间，显示基金公司公布的最近实际涨幅。</p>
      *
-     * @return true 表示美股开盘中
+     * @return true 表示美股开盘中（盘前/盘中/盘后任意时段）
      */
     private boolean isUsMarketOpen() {
-        // 使用美东时间判断，自动处理夏令时/冬令时切换
-        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(java.time.ZoneId.of("America/New_York"));
-        int hour = now.getHour();
-        int minute = now.getMinute();
-        int dayOfWeek = now.getDayOfWeek().getValue();
-        // 周末不开盘
-        if (dayOfWeek == 6 || dayOfWeek == 7) return false;
-        // 交易时间：9:30-16:00 美东时间
-        int timeNum = hour * 100 + minute;
-        return timeNum >= 930 && timeNum <= 1600;
+        return tradingDayUtil.isUsMarketActive();
     }
 
     /**
@@ -1407,24 +1403,27 @@ public class FundDataService {
      * 异步递增基金的搜索计数
      */
     private void incrementSearchCount(String keyword) {
-        try {
-            // 精确匹配基金代码或模糊匹配基金名称，递增 search_count
-            QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
-            wrapper.and(w -> w
-                    .eq("fund_code", keyword)
-                    .or()
-                    .like("fund_name", keyword)
-            );
-            List<FundInfoEntity> matched = fundInfoMapper.selectList(wrapper);
-            for (FundInfoEntity fund : matched) {
-                UpdateWrapper<FundInfoEntity> updateWrapper = new UpdateWrapper<>();
-                updateWrapper.eq("fund_code", fund.getFundCode())
-                        .setSql("search_count = search_count + 1");
-                fundInfoMapper.update(null, updateWrapper);
+        // 异步执行，不阻塞搜索响应
+        CompletableFuture.runAsync(() -> {
+            try {
+                // 精确匹配基金代码或模糊匹配基金名称，递增 search_count
+                QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
+                wrapper.and(w -> w
+                        .eq("fund_code", keyword)
+                        .or()
+                        .like("fund_name", keyword)
+                );
+                List<FundInfoEntity> matched = fundInfoMapper.selectList(wrapper);
+                for (FundInfoEntity fund : matched) {
+                    UpdateWrapper<FundInfoEntity> updateWrapper = new UpdateWrapper<>();
+                    updateWrapper.eq("fund_code", fund.getFundCode())
+                            .setSql("search_count = search_count + 1");
+                    fundInfoMapper.update(null, updateWrapper);
+                }
+            } catch (Exception e) {
+                log.debug("递增搜索计数失败: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            log.debug("递增搜索计数失败: {}", e.getMessage());
-        }
+        });
     }
 
     /**
@@ -1538,6 +1537,142 @@ public class FundDataService {
             log.warn("Failed to calculate estimate from holdings for {}: {}", fundCode, e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * 基于持仓计算盘前/集合竞价估值
+     * <p>在美股盘前时段获取持仓美股的盘前价格，在A股集合竞价时段获取持仓A股的竞价价格，
+     * 计算基金的盘前估值。数据源优先级：新浪财经 → 腾讯 → 东方财富。</p>
+     *
+     * @param fundCode 基金代码
+     * @return 盘前估值结果，包含 estimateReturn, sessionType, source, holdings 等
+     */
+    public Map<String, Object> calculatePreMarketEstimateFromHoldings(String fundCode) {
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        try {
+            // 1. 获取基金持仓
+            List<Map<String, Object>> holdings = getHoldings(fundCode);
+            if (holdings.isEmpty()) {
+                result.put("estimateReturn", null);
+                result.put("sessionType", "CLOSED");
+                result.put("source", "none");
+                result.put("holdings", List.of());
+                return result;
+            }
+
+            // 2. 收集股票代码
+            List<String> stockCodes = holdings.stream()
+                    .map(h -> (String) h.get("stockCode"))
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+
+            // 3. 获取盘前报价
+            FundDataSourcePort dataSource = dataSources.stream()
+                    .filter(FundDataSourcePort::isAvailable)
+                    .min((a, b) -> a.priority() - b.priority())
+                    .orElse(null);
+
+            Map<String, StockPreMarketQuote> preMarketQuotes = Map.of();
+            if (dataSource != null && !stockCodes.isEmpty()) {
+                try {
+                    preMarketQuotes = dataSource.fetchPreMarketStockQuotes(stockCodes);
+                } catch (Exception e) {
+                    log.warn("Failed to fetch pre-market stock quotes: {}", e.getMessage());
+                }
+            }
+
+            // 4. 计算加权收益
+            BigDecimal totalWeight = BigDecimal.ZERO;
+            BigDecimal weightedReturn = BigDecimal.ZERO;
+            String sessionType = "CLOSED";
+            String source = "none";
+            List<Map<String, Object>> holdingDetails = new ArrayList<>();
+
+            for (Map<String, Object> h : holdings) {
+                String code = (String) h.get("stockCode");
+                Object ratioObj = h.get("holdingRatio");
+
+                Map<String, Object> detail = new java.util.LinkedHashMap<>();
+                detail.put("stockCode", code);
+                detail.put("stockName", h.get("stockName"));
+                detail.put("holdingRatio", ratioObj);
+
+                StockPreMarketQuote quote = preMarketQuotes.get(code);
+                if (quote != null && ratioObj != null) {
+                    detail.put("price", quote.price());
+                    detail.put("previousClose", quote.previousClose());
+                    detail.put("changePct", quote.changePct());
+                    detail.put("changeAmt", quote.changeAmt());
+                    detail.put("sessionType", quote.sessionType());
+                    detail.put("source", quote.source());
+
+                    if (quote.changePct() != null) {
+                        try {
+                            BigDecimal ratio = new BigDecimal(ratioObj.toString());
+                            weightedReturn = weightedReturn.add(ratio.multiply(quote.changePct()));
+                            totalWeight = totalWeight.add(ratio);
+                            // 优先使用盘前/盘后/盘中状态（混合持仓基金可能同时有美股和A股）
+                            // 优先级：PRE_MARKET > AFTER_HOURS > REGULAR > TRADING > CLOSED
+                            String quoteSession = quote.sessionType();
+                            if ("PRE_MARKET".equals(quoteSession) || "AFTER_HOURS".equals(quoteSession)) {
+                                sessionType = quoteSession;  // 盘前/盘后优先级最高
+                            } else if ("REGULAR".equals(quoteSession) && !"PRE_MARKET".equals(sessionType) && !"AFTER_HOURS".equals(sessionType)) {
+                                sessionType = quoteSession;
+                            } else if ("TRADING".equals(quoteSession) && "CLOSED".equals(sessionType)) {
+                                sessionType = quoteSession;
+                            }
+                            source = quote.source();
+                        } catch (NumberFormatException e) {
+                            // Skip invalid values
+                        }
+                    }
+                } else {
+                    detail.put("price", null);
+                    detail.put("changePct", null);
+                    detail.put("sessionType", "UNAVAILABLE");
+                    detail.put("source", "none");
+                }
+
+                holdingDetails.add(detail);
+            }
+
+            // 5. 计算最终估值
+            // 使用实际持仓权重之和作为除数（而非固定的100）
+            // 这样即使只获取了部分持仓数据，估值也是准确的
+            BigDecimal estimateReturn = null;
+            if (totalWeight.compareTo(BigDecimal.ZERO) > 0) {
+                estimateReturn = weightedReturn.divide(totalWeight, 4, java.math.RoundingMode.HALF_UP);
+            }
+
+            // 6. 生成中文会话标签
+            String sessionLabel;
+            switch (sessionType) {
+                case "PRE_MARKET" -> sessionLabel = "盘前";
+                case "REGULAR" -> sessionLabel = "盘中";
+                case "AFTER_HOURS" -> sessionLabel = "盘后";
+                case "AUCTION" -> sessionLabel = "集合竞价";
+                case "TRADING" -> sessionLabel = "盘中";
+                default -> sessionLabel = "休市";
+            }
+
+            result.put("estimateReturn", estimateReturn);
+            result.put("sessionType", sessionType);
+            result.put("sessionLabel", sessionLabel);
+            result.put("source", source);
+            result.put("holdings", holdingDetails);
+            result.put("updateTime", java.time.LocalDateTime.now().toString());
+
+            log.info("Calculated pre-market estimate for {}: {} (session={}, source={})",
+                    fundCode, estimateReturn, sessionType, source);
+
+        } catch (Exception e) {
+            log.warn("Failed to calculate pre-market estimate from holdings for {}: {}", fundCode, e.getMessage());
+            result.put("estimateReturn", null);
+            result.put("sessionType", "ERROR");
+            result.put("source", "none");
+            result.put("holdings", List.of());
+        }
+        return result;
     }
 
     /**

@@ -1,0 +1,109 @@
+<view class="page theme-{{theme}}">
+  <!-- 时段指示器 -->
+  <view class="session-banner {{sessionClass}}">
+    <view class="session-info">
+      <view class="session-dot {{sessionClass}}"></view>
+      <text class="session-label">美股{{sessionLabel}}</text>
+      <text class="session-time">{{sessionTimeDesc}}</text>
+    </view>
+  </view>
+
+  <!-- 美股指数 -->
+  <view class="section">
+    <view class="section-header">
+      <text class="section-title">美股指数</text>
+      <text class="live-tag" wx:if="{{session !== 'CLOSED'}}">实时</text>
+      <text class="closed-tag" wx:else>已休市</text>
+    </view>
+    <view class="indices-grid" wx:if="{{indices.length > 0}}">
+      <view class="index-card {{item.isUp ? 'rise' : 'fall'}}"
+        wx:for="{{indices}}" wx:key="code"
+        bindtap="onTapIndex"
+        data-code="{{item.code}}" data-secid="{{item.secid}}" data-name="{{item.name}}">
+        <view class="index-top">
+          <text class="index-name">{{item.name}}</text>
+          <text class="index-badge {{item.isUp ? 'badge-rise' : 'badge-fall'}}">
+            {{item.isUp ? '+' : ''}}{{item.changePct}}%
+          </text>
+        </view>
+        <text class="index-price {{item.isUp ? 'text-rise' : 'text-fall'}}">{{item.price}}</text>
+        <view class="index-bottom">
+          <text class="index-amt-label">涨跌额</text>
+          <text class="index-amt {{item.isUp ? 'text-rise' : 'text-fall'}}">
+            {{item.isUp ? '+' : ''}}{{item.changeAmt}}
+          </text>
+        </view>
+        <view class="card-bar {{item.isUp ? 'bar-rise' : 'bar-fall'}}"></view>
+      </view>
+    </view>
+    <view wx:else class="empty-hint">
+      <loading text="加载中..." />
+    </view>
+  </view>
+
+  <!-- 我的美股基金 -->
+  <view class="section">
+    <view class="section-header">
+      <text class="section-title">我的美股基金</text>
+      <view class="add-btn" bindtap="showSearchDialog">
+        <text class="add-icon">+</text>
+        <text class="add-text">添加基金</text>
+      </view>
+    </view>
+    <view class="fund-list" wx:if="{{funds.length > 0}}">
+      <view class="fund-item" wx:for="{{funds}}" wx:key="fundCode">
+        <view class="fund-info" bindtap="goFundDetail" data-code="{{item.fundCode}}">
+          <text class="fund-name">{{item.fundName}}</text>
+          <text class="fund-code">{{item.fundCode}}</text>
+        </view>
+        <view class="fund-right">
+          <view class="fund-return">
+            <text class="return-value {{item.returnClass}}">{{item.estimateText}}</text>
+            <text class="return-label {{item.sessionLabelClass}}">{{item.sessionLabel}}</text>
+          </view>
+          <view class="remove-btn" catchtap="removeFund" data-code="{{item.fundCode}}">
+            <text class="remove-icon">×</text>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view wx:else class="empty-hint">
+      <text class="empty-icon">📊</text>
+      <text class="empty-text">还没有添加美股基金</text>
+      <text class="empty-desc">点击上方"添加基金"按钮搜索并添加</text>
+    </view>
+  </view>
+
+  <!-- 搜索弹窗 -->
+  <view class="search-mask" wx:if="{{showSearch}}" bindtap="hideSearchDialog">
+    <view class="search-dialog" catchtap="">
+      <view class="search-header">
+        <text class="search-title">搜索美股基金</text>
+        <view class="search-close" bindtap="hideSearchDialog">×</view>
+      </view>
+      <view class="search-box">
+        <input class="search-input" placeholder="输入基金代码或名称搜索" value="{{searchKeyword}}" bindinput="onSearchInput" focus="{{showSearch}}" />
+      </view>
+      <scroll-view class="search-results" scroll-y wx:if="{{searchResults.length > 0}}">
+        <view class="search-item" wx:for="{{searchResults}}" wx:key="fundCode"
+          bindtap="addFund" data-code="{{item.fundCode}}" data-name="{{item.fundName}}">
+          <view class="search-item-info">
+            <text class="search-item-name">{{item.fundName}}</text>
+            <text class="search-item-code">{{item.fundCode}}</text>
+          </view>
+          <text class="search-item-add">添加</text>
+        </view>
+      </scroll-view>
+      <view wx:elif="{{searching}}" class="search-empty">搜索中...</view>
+      <view wx:elif="{{searchKeyword && searchResults.length === 0}}" class="search-empty">未找到相关基金</view>
+      <view wx:else class="search-hint">
+        <text class="hint-title">热门搜索</text>
+        <view class="hint-tags">
+          <text class="hint-tag" bindtap="onSearchInput" data-detail='{"value":"纳斯达克"}'>纳斯达克</text>
+          <text class="hint-tag" bindtap="onSearchInput" data-detail='{"value":"标普500"}'>标普500</text>
+          <text class="hint-tag" bindtap="onSearchInput" data-detail='{"value":"QDII"}'>QDII</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

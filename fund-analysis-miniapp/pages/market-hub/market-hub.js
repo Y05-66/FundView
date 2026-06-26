@@ -21,7 +21,8 @@ Page({
       { id: 'screener', icon: '🔍', name: '基金筛选', desc: '多条件智能筛选', url: '/pages/screener/screener' },
       { id: 'thermometer', icon: '🌡️', name: '市场温度', desc: '估值百分位、情绪', url: '/pages/thermometer/thermometer' },
       { id: 'commodities', icon: '🛢️', name: '大宗行情', desc: '黄金、原油等商品', url: '/pages/commodities/commodities' },
-      { id: 'rotation', icon: '🔄', name: '行业轮动', desc: '四象限信号、动量', url: '/pages/sector-rotation/sector-rotation' }
+      { id: 'rotation', icon: '🔄', name: '行业轮动', desc: '四象限信号、动量', url: '/pages/sector-rotation/sector-rotation' },
+      { id: 'us-market', icon: '🇺🇸', name: '美股行情', desc: '盘前、盘中、盘后', url: '/pages/us-market/us-market' }
     ]
   },
 

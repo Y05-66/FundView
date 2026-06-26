@@ -18,7 +18,7 @@ stop.bat   # kills processes on ports 8080 and 3000
 
 ## Project Overview
 
-Fund Analysis System (基金分析系统) — a Chinese mutual fund analysis platform with a Java 21 / Spring Boot 3.2.5 backend, a Vue 3 SPA frontend, and a WeChat Mini Program frontend. Data is sourced from East Money (东方财富) APIs.
+Fund Analysis System (基金分析系统) — a Chinese mutual fund analysis platform with a Java 21 / Spring Boot 3.2.5 backend, a Vue 3 SPA frontend, and a WeChat Mini Program frontend. Data is sourced from East Money (东方财富), Sina Finance (新浪财经), and Tencent Finance (腾讯财经) APIs. Supports pre-market valuation for US stocks and A-share auction pricing.
 
 **Key docs** (in repo root, all in Chinese):
 - `基金分析系统需求文档_V1.0.md` — requirements spec
@@ -154,7 +154,7 @@ Key architectural patterns:
 
 ### WeChat Mini Program (fund-analysis-miniapp/)
 
-A native WeChat Mini Program sharing the same backend API. Built with WXML/WXSS/JS (no framework). Uses ECharts via `ec-canvas` adapter. 4 bottom tabs (模拟/行情/自选/我的), 26 pages, 14 components, 11 utility modules.
+A native WeChat Mini Program sharing the same backend API. Built with WXML/WXSS/JS (no framework). Uses ECharts via `ec-canvas` adapter. 4 bottom tabs (模拟/行情/自选/我的), 28 pages, 13 components, 12 utility modules.
 
 **Miniapp development workflow**: The miniapp must know the backend's LAN IP (not `localhost`). Run `sync-server.js` before opening in WeChat DevTools:
 ```bash

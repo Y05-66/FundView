@@ -7,6 +7,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -353,6 +354,87 @@ public class TradingDayUtil {
         return !now.isBefore(LocalTime.of(9, 25)) && now.isBefore(LocalTime.of(15, 0));
     }
 
+    // ==================== A股交易时段判断 ====================
+
+    /** A股时区 */
+    private static final ZoneId CHINA_SHANGHAI = ZoneId.of("Asia/Shanghai");
+
+    /**
+     * A股交易时段枚举
+     */
+    public enum AShareSession {
+        /** 集合竞价 9:15-9:25 */
+        AUCTION("集合竞价"),
+        /** 盘中交易 9:30-11:30, 13:00-15:00 */
+        TRADING("盘中"),
+        /** 午间休市 11:30-13:00 */
+        LUNCH_BREAK("午间休市"),
+        /** 已收盘 15:00-次日9:15 */
+        CLOSED("已收盘");
+
+        private final String label;
+
+        AShareSession(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+    }
+
+    /**
+     * 获取当前A股交易时段
+     *
+     * <p>A股交易时段（北京时间）：</p>
+     * <ul>
+     *   <li>集合竞价：9:15-9:25</li>
+     *   <li>盘中：9:30-11:30, 13:00-15:00</li>
+     *   <li>午间休市：11:30-13:00</li>
+     *   <li>已收盘：15:00-次日9:15</li>
+     * </ul>
+     *
+     * @return 当前A股交易时段枚举值
+     */
+    public AShareSession getAShareSession() {
+        LocalDate today = LocalDate.now(CHINA_SHANGHAI);
+        LocalTime now = LocalTime.now(CHINA_SHANGHAI);
+        int timeNum = now.getHour() * 100 + now.getMinute();
+
+        // 非交易日已收盘
+        if (!isTradingDay(today)) {
+            return AShareSession.CLOSED;
+        }
+
+        // 集合竞价：9:15-9:25
+        if (timeNum >= 915 && timeNum < 925) {
+            return AShareSession.AUCTION;
+        }
+        // 盘中上午：9:30-11:30
+        if (timeNum >= 930 && timeNum < 1130) {
+            return AShareSession.TRADING;
+        }
+        // 午间休市：11:30-13:00
+        if (timeNum >= 1130 && timeNum < 1300) {
+            return AShareSession.LUNCH_BREAK;
+        }
+        // 盘中下午：13:00-15:00
+        if (timeNum >= 1300 && timeNum < 1500) {
+            return AShareSession.TRADING;
+        }
+        // 其他时间已收盘
+        return AShareSession.CLOSED;
+    }
+
+    /**
+     * 判断当前是否处于A股集合竞价时段（9:15-9:25）
+     *
+     * @return true 表示当前处于A股集合竞价时段
+     */
+    public boolean isAShareAuctionWindow() {
+        return getAShareSession() == AShareSession.AUCTION;
+    }
+
     /**
      * 检查指定年份的节假日数据是否已配置
      *
@@ -398,5 +480,187 @@ public class TradingDayUtil {
             return SPECIAL_HOLIDAYS_2026.size();
         }
         return 0;
+    }
+
+    // ==================== 美股交易时段判断 ====================
+
+    /** 美股东部时区 */
+    private static final ZoneId US_EASTERN = ZoneId.of("America/New_York");
+
+    /**
+     * 美股交易时段枚举
+     */
+    public enum UsSession {
+        /** 盘前交易 4:00-9:30 ET */
+        PRE_MARKET("盘前"),
+        /** 盘中交易 9:30-16:00 ET */
+        REGULAR("盘中"),
+        /** 盘后交易 16:00-20:00 ET */
+        AFTER_HOURS("盘后"),
+        /** 休市 */
+        CLOSED("休市");
+
+        private final String label;
+
+        UsSession(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+    }
+
+    /**
+     * 获取当前美股交易时段
+     *
+     * <p>美股交易时段（东部时间）：</p>
+     * <ul>
+     *   <li>盘前：4:00-9:30 ET</li>
+     *   <li>盘中：9:30-16:00 ET</li>
+     *   <li>盘后：16:00-20:00 ET</li>
+     *   <li>休市：20:00-次日4:00 ET 及周末</li>
+     * </ul>
+     *
+     * @return 当前美股交易时段枚举值
+     */
+    public UsSession getUsSession() {
+        ZonedDateTime now = ZonedDateTime.now(US_EASTERN);
+        DayOfWeek dayOfWeek = now.getDayOfWeek();
+
+        // 周末休市
+        if (dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY) {
+            return UsSession.CLOSED;
+        }
+
+        // 美股节假日休市
+        if (isUsHoliday(now.toLocalDate())) {
+            return UsSession.CLOSED;
+        }
+
+        LocalTime time = now.toLocalTime();
+        int timeNum = time.getHour() * 100 + time.getMinute();
+
+        // 盘前：4:00-9:30 ET
+        if (timeNum >= 400 && timeNum < 930) {
+            return UsSession.PRE_MARKET;
+        }
+        // 盘中：9:30-16:00 ET
+        if (timeNum >= 930 && timeNum < 1600) {
+            return UsSession.REGULAR;
+        }
+        // 盘后：16:00-20:00 ET
+        if (timeNum >= 1600 && timeNum < 2000) {
+            return UsSession.AFTER_HOURS;
+        }
+        // 其他时间休市
+        return UsSession.CLOSED;
+    }
+
+    /**
+     * 判断当前是否处于美股盘前时段（4:00-9:30 ET）
+     *
+     * @return true 表示当前处于美股盘前时段
+     */
+    public boolean isUsPreMarketWindow() {
+        return getUsSession() == UsSession.PRE_MARKET;
+    }
+
+    /**
+     * 判断当前是否处于美股盘中时段（9:30-16:00 ET）
+     *
+     * @return true 表示当前处于美股盘中时段
+     */
+    public boolean isUsRegularSessionWindow() {
+        return getUsSession() == UsSession.REGULAR;
+    }
+
+    /**
+     * 判断当前是否处于美股盘后时段（16:00-20:00 ET）
+     *
+     * @return true 表示当前处于美股盘后时段
+     */
+    public boolean isUsAfterHoursWindow() {
+        return getUsSession() == UsSession.AFTER_HOURS;
+    }
+
+    /**
+     * 判断当前美股是否处于交易状态（盘前/盘中/盘后任意时段）
+     *
+     * @return true 表示美股当前有交易活动
+     */
+    public boolean isUsMarketActive() {
+        UsSession session = getUsSession();
+        return session == UsSession.PRE_MARKET
+                || session == UsSession.REGULAR
+                || session == UsSession.AFTER_HOURS;
+    }
+
+    /**
+     * 判断是否为美股节假日（纽交所休市日）
+     *
+     * <p>包含2025-2026年美股主要节假日：</p>
+     * <ul>
+     *   <li>元旦 New Year's Day</li>
+     *   <li>马丁·路德·金日 MLK Day (1月第三个周一)</li>
+     *   <li>总统日 Presidents' Day (2月第三个周一)</li>
+     *   <li>耶稣受难日 Good Friday</li>
+     *   <li>阵亡将士纪念日 Memorial Day (5月最后一个周一)</li>
+     *   <li>六月节 Juneteenth (6月19日)</li>
+     *   <li>独立日 Independence Day (7月4日)</li>
+     *   <li>劳动节 Labor Day (9月第一个周一)</li>
+     *   <li>感恩节 Thanksgiving (11月第四个周四)</li>
+     *   <li>圣诞节 Christmas (12月25日)</li>
+     * </ul>
+     *
+     * @param date 东部时间日期
+     * @return true 表示是美股节假日
+     */
+    private boolean isUsHoliday(LocalDate date) {
+        int month = date.getMonthValue();
+        int day = date.getDayOfMonth();
+        int year = date.getYear();
+
+        // 固定日期节假日
+        if (month == 1 && day == 1) return true;   // 元旦
+        if (month == 6 && day == 19) return true;   // 六月节
+        if (month == 7 && day == 4) return true;    // 独立日
+        if (month == 12 && day == 25) return true;  // 圣诞节
+
+        // 元旦和圣诞节如果落在周末，会提前或延后一天
+        if (month == 12 && day == 24 && date.getDayOfWeek() == DayOfWeek.FRIDAY) return true;
+        if (month == 12 && day == 26 && date.getDayOfWeek() == DayOfWeek.MONDAY) return true;
+        if (month == 1 && day == 2 && date.getDayOfWeek() == DayOfWeek.MONDAY) return true;
+        if (month == 12 && day == 31 && date.getDayOfWeek() == DayOfWeek.FRIDAY) return true;
+
+        // 独立日如果落在周末
+        if (month == 7 && day == 3 && date.getDayOfWeek() == DayOfWeek.FRIDAY) return true;
+        if (month == 7 && day == 5 && date.getDayOfWeek() == DayOfWeek.MONDAY) return true;
+
+        // 浮动日期节假日（按年份硬编码）
+        if (year == 2025) {
+            if (month == 1 && day == 20) return true;   // MLK Day
+            if (month == 2 && day == 17) return true;   // Presidents' Day
+            if (month == 4 && day == 18) return true;   // Good Friday
+            if (month == 5 && day == 26) return true;   // Memorial Day
+            if (month == 9 && day == 1) return true;    // Labor Day
+            if (month == 11 && day == 27) return true;  // Thanksgiving
+        } else if (year == 2026) {
+            if (month == 1 && day == 19) return true;   // MLK Day
+            if (month == 2 && day == 16) return true;   // Presidents' Day
+            if (month == 4 && day == 3) return true;    // Good Friday
+            if (month == 5 && day == 25) return true;   // Memorial Day
+            if (month == 9 && day == 7) return true;    // Labor Day
+            if (month == 11 && day == 26) return true;  // Thanksgiving
+        } else if (year == 2027) {
+            if (month == 1 && day == 18) return true;   // MLK Day
+            if (month == 2 && day == 15) return true;   // Presidents' Day
+            if (month == 3 && day == 26) return true;   // Good Friday
+            if (month == 5 && day == 31) return true;   // Memorial Day
+            if (month == 9 && day == 6) return true;    // Labor Day
+            if (month == 11 && day == 25) return true;  // Thanksgiving
+        }
+
+        return false;
     }
 }

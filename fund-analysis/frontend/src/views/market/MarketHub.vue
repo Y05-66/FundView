@@ -104,6 +104,13 @@
           <div class="feature-desc">四象限信号、动量</div>
         </div>
       </div>
+      <div class="feature-card dark-card" @click="router.push('/us-market')">
+        <div class="feature-icon">🇺🇸</div>
+        <div class="feature-info">
+          <div class="feature-name">美股行情</div>
+          <div class="feature-desc">盘前、盘中、盘后</div>
+        </div>
+      </div>
     </div>
   </div>
 </template>

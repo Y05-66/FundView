@@ -352,6 +352,23 @@ public class FundController {
     }
 
     /**
+     * 采集基金持仓数据（无需管理员权限）
+     *
+     * <p>从东方财富抓取指定基金的最新持仓数据并存入数据库。
+     * 采集成功后自动清除持仓缓存，确保下次获取到最新数据。</p>
+     *
+     * @param code 基金代码
+     * @return 采集的持仓记录数
+     */
+    @Operation(summary = "采集持仓数据", description = "从东方财富采集基金持仓数据（无需管理员权限）")
+    @PostMapping("/{code}/collect-holding")
+    public ApiResponse<Integer> collectHoldings(
+            @Parameter(description = "基金代码") @PathVariable String code) {
+        int count = dataCollectionService.collectFundHoldings(code);
+        return ApiResponse.ok("已采集 " + count + " 条持仓数据", count);
+    }
+
+    /**
      * 获取基金持仓信息（含实时行情）
      *
      * <p>在基础持仓信息的基础上，额外获取每只持仓股票的实时行情数据，
@@ -382,6 +399,22 @@ public class FundController {
     public ApiResponse<Map<String, String>> getEstimate(
             @Parameter(description = "基金代码") @PathVariable String code) {
         return ApiResponse.ok(fundDataService.getRealTimeEstimate(code));
+    }
+
+    /**
+     * 获取基金盘前/集合竞价估值
+     *
+     * <p>基于基金持仓股票的盘前（美股）或集合竞价（A股）价格，计算基金的盘前估值。
+     * 数据源优先级：新浪财经 → 腾讯 → 东方财富。</p>
+     *
+     * @param code 基金代码
+     * @return 盘前估值结果，包含 estimateReturn, sessionType, source, holdings
+     */
+    @Operation(summary = "盘前估值", description = "基于持仓股票盘前/集合竞价价格计算基金盘前估值")
+    @GetMapping("/{code}/pre-market-estimate")
+    public ApiResponse<Map<String, Object>> getPreMarketEstimate(
+            @Parameter(description = "基金代码") @PathVariable String code) {
+        return ApiResponse.ok(fundDataService.calculatePreMarketEstimateFromHoldings(code));
     }
 
     /**

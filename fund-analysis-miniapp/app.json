@@ -26,7 +26,8 @@
     "pages/penetration/penetration",
     "pages/thermometer/thermometer",
     "pages/alerts/alerts",
-    "pages/sector-rotation/sector-rotation"
+    "pages/sector-rotation/sector-rotation",
+    "pages/us-market/us-market"
   ],
   "tabBar": {
     "color": "#8b8b9e",
