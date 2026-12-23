@@ -1,6 +1,8 @@
-# 基金分析系统 (FundView)
+﻿# 基金分析系统 (FundView)
 
 一个中文 mutual fund 分析平台，提供基金数据展示、业绩分析、风险评估、智能筛选、盘前估值等功能。
+
+[![Download APK](https://img.shields.io/badge/%F0%9F%93%A5-Android%20APK%20v1.0.0-blue?logo=android&logoColor=white)](https://github.com/Y05-66/FundView/releases/latest)
 
 ## 功能特性
 
