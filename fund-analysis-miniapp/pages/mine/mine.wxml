@@ -134,6 +134,11 @@
         <text class="menu-text">基金筛选</text>
         <text class="menu-arrow">></text>
       </view>
+      <view class="menu-item" bindtap="goAiPicks">
+        <text class="menu-icon">🤖</text>
+        <text class="menu-text">AI 低位选基</text>
+        <text class="menu-arrow">></text>
+      </view>
       <view class="menu-item" bindtap="goThermometer">
         <text class="menu-icon">🌡️</text>
         <text class="menu-text">市场温度计</text>

@@ -80,6 +80,16 @@ public interface FundDataSourcePort {
     List<Map<String, String>> fetchSectorPerformance(String type);
 
     /**
+     * 获取沪深两市主力资金流向汇总
+     *
+     * <p>以互斥全覆盖的行业板块主力资金字段（净流入/流入/流出，万元）求和得到
+     * 全市场主力资金：净流入 = 流入 - 流出，正值表示主力净买入。</p>
+     *
+     * @return map 包含 totalNetInflowWan / totalInflowWan / totalOutflowWan / snapshotDate
+     */
+    Map<String, String> fetchMarketFundFlowSummary();
+
+    /**
      * 获取大盘指数实时行情
      * @return 指数数据列表（上证、深证、创业板等）
      */
@@ -114,10 +124,26 @@ public interface FundDataSourcePort {
     List<Map<String, String>> fetchMarketIndexTrend(String secid);
 
     /**
-     * Fetch commodity futures prices (gold, silver, oil, etc.)
-     * @return list of commodity data with secid, name, price, changePct, changeAmt, category
+     * Fetch intraday trend data for the last N trading days (分时走势，含成交额)
+     * <p>用于成交额对比：从东财 trends2 接口取最近 N 个交易日的分时数据，
+     * 每个点包含 date（yyyy-MM-dd）、time（HH:mm）、price、volume、amount（累计成交额，元）。</p>
+     *
+     * @param secid index secid
+     * @param days  需要获取的最近交易日数量（如 5）
+     * @return list of {date, time, price, avgPrice, volume, amount}
      */
-    List<Map<String, String>> fetchCommodities();
+    List<Map<String, String>> fetchMarketIndexTrendDays(String secid, int days);
+
+    /**
+     * Fetch daily OHLC kline for a market index containing real turnover amounts (日线成交额)
+     * <p>使用同花顺 {@code d.10jqka.com.cn/v6/line/hs_...(代码前缀)/01/last.js} 接口，
+     * 返回最近约 140 个交易日的日线数据，每条含真实成交额（元）。
+     * 东财/腾讯日K对指数的 amount 恒为 0，此接口用于 5日/60日均额统计。</p>
+     *
+     * @param secid East Money index secid, e.g. "1.000001" (上证), "0.399001" (深证)
+     * @return list of {date (yyyy-MM-dd), close, amount (元)}，按日期升序
+     */
+    List<Map<String, String>> fetchMarketIndexDailyAmounts(String secid);
 
     /**
      * Fetch hot/popular funds from East Money
@@ -135,6 +161,13 @@ public interface FundDataSourcePort {
      * @return Map<stockCode, StockPreMarketQuote> 盘前报价数据
      */
     Map<String, StockPreMarketQuote> fetchPreMarketStockQuotes(List<String> stockCodes);
+
+    /**
+     * 按基金代码获取单只基金基本信息（用于按需补录）
+     * @param fundCode 基金代码
+     * @return 基金基本信息，未找到或获取失败时返回 null
+     */
+    FundInfo fetchFundByCode(String fundCode);
 
     /**
      * 检查数据源是否可用

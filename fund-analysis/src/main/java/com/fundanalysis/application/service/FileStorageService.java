@@ -1,6 +1,8 @@
 package com.fundanalysis.application.service;
 
 import com.fundanalysis.api.web.BusinessException;
+import com.fundanalysis.config.FundAnalysisProperties;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -11,23 +13,32 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class FileStorageService {
 
-    private static final Set<String> ALLOWED_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/gif", "image/webp"
-    );
     private static final long MAX_SIZE = 5 * 1024 * 1024; // 5MB
+
+    private final FundAnalysisProperties fundAnalysisProperties;
 
     @Value("${file.upload.base-dir:./uploads}")
     private String baseDir;
 
     @Value("${file.upload.url-prefix:/uploads}")
     private String urlPrefix;
+
+    /**
+     * 允许上传的文件类型白名单（来自外部配置 fund.analysis.file-storage.allowed-types），
+     * 代码不写死具体类型
+     */
+    private Set<String> allowedTypes() {
+        return new HashSet<>(fundAnalysisProperties.getFileStorage().getAllowedTypes());
+    }
 
     /**
      * 存储上传的图片，返回可访问的 URL 路径
@@ -44,7 +55,7 @@ public class FileStorageService {
 
         // 校验文件类型
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_TYPES.contains(contentType)) {
+        if (contentType == null || !allowedTypes().contains(contentType)) {
             throw new BusinessException("仅支持 JPG、PNG、GIF、WebP 格式的图片");
         }
 

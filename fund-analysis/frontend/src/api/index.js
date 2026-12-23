@@ -3,6 +3,7 @@ import { ElMessage } from 'element-plus'
 import router from '@/router'
 import { getCache, setCache } from '@/utils/cache'
 import { recordApiPerformance } from '@/utils/performance'
+import { API_BASE } from '@/utils/server'
 
 // 重试配置
 const RETRY_CONFIG = {
@@ -31,7 +32,7 @@ const RETRY_CONFIG = {
 
 /** 创建 Axios 实例 */
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: `${API_BASE}/api/v1`,
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json'
@@ -142,9 +143,21 @@ api.interceptors.response.use(
     if (error.response) {
       const { status, data } = error.response
       if (status === 401) {
-        // 游客模式：不跳转登录页，只提示需要登录
-        localStorage.removeItem('token')
-        ElMessage.warning('请登录后操作')
+        // 区分两种场景：
+        // 1. 请求携带了 token（登录态失效或过期）→ 清理凭证并跳转登录页
+        // 2. 请求未携带 token（游客访问个人化接口）→ 静默拒绝，由页面在用户
+        //    主动触发个人化功能时引导登录，避免打断游客浏览公开页面
+        const hadToken = !!(config && config.headers && config.headers.Authorization)
+        if (hadToken) {
+          localStorage.removeItem('token')
+          localStorage.removeItem('userInfo')
+          const currentRoute = router.currentRoute.value
+          // 登录页/注册页本身无需跳转，避免死循环
+          if (currentRoute.path !== '/login' && currentRoute.path !== '/register') {
+            ElMessage.warning('登录已过期，请重新登录')
+            router.push({ path: '/login', query: { redirect: currentRoute.fullPath } })
+          }
+        }
       } else {
         ElMessage.error(data?.message || '服务器错误')
       }

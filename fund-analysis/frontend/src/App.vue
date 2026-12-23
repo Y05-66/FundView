@@ -1,3 +1,4 @@
+<!-- 应用根组件：渲染当前路由页面，并在路由切换时播放淡入淡出过渡 -->
 <template>
   <router-view v-slot="{ Component }">
     <transition name="fade" mode="out-in">
@@ -11,6 +12,8 @@ import { onMounted } from 'vue'
 import { useBackgroundStore } from '@/stores/background'
 
 const bgStore = useBackgroundStore()
+
+// 应用挂载时初始化背景主题（从 localStorage 读取偏好并应用 CSS 变量）
 onMounted(() => bgStore.init())
 </script>
 
@@ -63,8 +66,8 @@ html, body {
   --accent-blue: var(--accent-blue, #4f8eff);
   --accent-purple: var(--accent-purple, #a855f7);
   --accent-gradient: var(--accent-gradient, linear-gradient(135deg, #4f8eff 0%, #a855f7 100%));
-  --rise-red: #f5222d;
-  --fall-green: #52c41a;
+  --rise-red: var(--up-color, #f5484d);
+  --fall-green: var(--down-color, #00c978);
   --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border-primary, var(--tint-03));
   --shadow-card-hover: 0 8px 25px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--border-secondary, var(--tint-06));
   --radius-sm: 4px;
@@ -84,12 +87,12 @@ html, body {
 }
 
 .text-rise {
-  color: #f5222d !important;
+  color: var(--up-color, #f5484d) !important;
   font-weight: 600;
 }
 
 .text-fall {
-  color: #52c41a !important;
+  color: var(--down-color, #00c978) !important;
   font-weight: 600;
 }
 
@@ -120,17 +123,20 @@ html, body {
 
 .dark-card {
   background: var(--bg-surface, rgba(13, 13, 13, 0.6));
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border: 1px solid var(--border-primary, var(--tint-06));
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-md, 12px);
   padding: 16px;
   margin-bottom: 12px;
-  transition: all 0.2s ease;
+  box-shadow: var(--shadow-card, 0 4px 24px rgba(0, 0, 0, 0.35));
+  transition: all 0.25s ease;
 }
 
 .dark-card:hover {
-  border-color: var(--border-secondary, var(--tint-10));
+  border-color: rgba(var(--accent-blue-rgb, 79,142,255), 0.18);
+  box-shadow: var(--shadow-card-hover, 0 10px 36px rgba(0, 0, 0, 0.45));
+  transform: translateY(-1px);
 }
 
 .card-header {
@@ -433,6 +439,93 @@ html, body {
   color: var(--text-secondary, #8b8b9e) !important;
 }
 
+/* 消息提示（toast）暗色适配 */
+.el-message {
+  background-color: var(--bg-elevated, #141414) !important;
+  border: 1px solid var(--border-secondary, var(--tint-10)) !important;
+  border-radius: var(--radius-sm, 8px) !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5) !important;
+  backdrop-filter: blur(12px);
+}
+
+.el-message__content {
+  color: var(--text-primary, #e8e8f0) !important;
+  font-size: 12px !important;
+}
+
+.el-message .el-message__icon {
+  font-size: 15px !important;
+}
+
+/* 气泡提示暗色适配 */
+.el-popper.is-light {
+  background-color: var(--bg-elevated, #141414) !important;
+  border: 1px solid var(--border-secondary, var(--tint-10)) !important;
+  border-radius: var(--radius-sm, 8px) !important;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.5) !important;
+}
+
+.el-popper.is-light .el-popper__arrow::before {
+  background-color: var(--bg-elevated, #141414) !important;
+  border: 1px solid var(--border-secondary, var(--tint-10)) !important;
+}
+
+.el-tooltip__trigger {
+  outline: none;
+}
+
+.el-popover.el-popper {
+  color: var(--text-secondary, #8b8b9e) !important;
+  font-size: 12px !important;
+}
+
+/* 开关组件 */
+.el-switch {
+  --el-switch-on-color: var(--accent-blue, #4f8eff);
+}
+
+/* 复选框与单选框文字 */
+.el-checkbox__label {
+  color: var(--text-primary, #e8e8f0) !important;
+  font-size: 12px !important;
+}
+
+.el-radio__label {
+  color: var(--text-primary, #e8e8f0) !important;
+  font-size: 12px !important;
+}
+
+/* 标签页卡片式切换 */
+.el-tabs__item {
+  color: var(--text-secondary, #8b8b9e) !important;
+  font-size: 12px !important;
+  transition: color 0.2s ease !important;
+}
+
+.el-tabs__item.is-active {
+  color: var(--accent-blue, #4f8eff) !important;
+  font-weight: 600 !important;
+}
+
+.el-tabs__active-bar {
+  background: var(--accent-gradient, linear-gradient(135deg, #4f8eff 0%, #a855f7 100%)) !important;
+  height: 2px !important;
+}
+
+.el-tabs__nav-wrap::after {
+  background-color: var(--border-primary, var(--tint-06)) !important;
+}
+
+/* 抽屉暗色适配 */
+.el-drawer {
+  background-color: var(--bg-elevated, #141414) !important;
+}
+
+.el-drawer__header {
+  color: var(--text-primary, #e8e8f0) !important;
+  margin-bottom: 8px !important;
+}
+
 .el-input-number {
   background-color: transparent !important;
 }
@@ -469,8 +562,8 @@ html, body {
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -479,11 +572,23 @@ html, body {
 
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
-  border-radius: 2px;
+  border-radius: 3px;
+  transition: background 0.2s ease;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-hover);
+}
+
+/* 弹窗遮罩：带轻微模糊营造层次 */
+.el-overlay {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* 全局案 hover 时的数字字体统一 */
+.el-table .cell {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Health grade colors */
@@ -496,8 +601,8 @@ html, body {
 }
 
 .grade-aaa, .grade-aa {
-  background: rgba(82, 196, 26, 0.15);
-  color: #52c41a;
+  background: rgba(var(--down-rgb, 0,201,120), 0.15);
+  color: var(--down-color, #00c978);
 }
 
 .grade-a {
@@ -511,7 +616,7 @@ html, body {
 }
 
 .grade-bb, .grade-b {
-  background: rgba(245, 34, 45, 0.15);
-  color: #f5222d;
+  background: rgba(var(--up-rgb, 245,72,77), 0.15);
+  color: var(--up-color, #f5484d);
 }
 </style>

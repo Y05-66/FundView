@@ -26,17 +26,32 @@
 import { ref, computed } from 'vue'
 import { uploadAvatar } from '@/api/user'
 import { ElMessage } from 'element-plus'
+import { resolveUrl } from '@/utils/server'
 
+/**
+ * 组件属性
+ * @prop {string} currentUrl 当前已保存的头像地址（后端返回的相对路径）
+ * @prop {boolean} deferUpload 延迟上传模式：仅预览不回传，把文件交给父组件统一处理
+ */
 const props = defineProps({
   currentUrl: { type: String, default: '' },
   deferUpload: { type: Boolean, default: false }
 })
+
+/** 头像选择完成后触发，payload 为头像地址（延迟模式下附带原始文件对象） */
 const emit = defineEmits(['uploaded'])
 
+// 本地预览地址（选择新头像后优先展示，未选择时才显示既有头像）
 const localPreview = ref('')
 
-const displayUrl = computed(() => localPreview.value || props.currentUrl)
+// 后端返回的 currentUrl 是相对路径，需要解析为可访问地址
+const displayUrl = computed(() => localPreview.value || resolveUrl(props.currentUrl))
 
+/**
+ * 上传前的文件校验：仅允许指定图片格式，且大小不超过 5MB
+ * @param {File} file 待上传的文件
+ * @returns {boolean} true 通过校验，false 阻止上传并提示错误
+ */
 function beforeUpload(file) {
   const isImage = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)
   if (!isImage) {
@@ -50,14 +65,19 @@ function beforeUpload(file) {
   return true
 }
 
+/**
+ * 头像上传处理入口（覆盖 el-upload 默认请求行为）
+ * @param {Object} opt - 上传参数对象
+ * @param {File} opt.file 待上传的文件
+ */
 async function handleUpload({ file }) {
-  // 延迟上传模式：只预览，不上传，把文件传给父组件
+  // 延迟上传模式：只预览，不上传，把文件传给父组件（用于注册页先注册后传头像）
   if (props.deferUpload) {
     localPreview.value = URL.createObjectURL(file)
     emit('uploaded', localPreview.value, file)
     return
   }
-  // 立即上传模式
+  // 立即上传模式：调用后端接口上传并回调返回的头像地址
   try {
     const res = await uploadAvatar(file)
     ElMessage.success('头像上传成功')

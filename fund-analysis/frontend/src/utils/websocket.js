@@ -7,6 +7,8 @@
  * - 自动清理无效监听器
  */
 
+import { API_BASE } from './server'
+
 class DataUpdateWebSocket {
   constructor() {
     this.ws = null
@@ -18,6 +20,28 @@ class DataUpdateWebSocket {
     this.maxReconnectAttempts = 10
     this.baseDelay = 1000 // 基础重连延迟1秒
     this.heartbeatInterval = 30000 // 心跳间隔30秒
+    this.visibilityBonded = false
+
+    // 页面重新可见时，即使已达到最大重连次数也自动恢复连接
+    if (typeof document !== 'undefined' && !this.visibilityBonded) {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
+      this.visibilityBonded = true
+    }
+  }
+
+  /**
+   * 页面可见性变化处理：从后台切回前台时恢复连接
+   */
+  handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible' && !this.isConnected) {
+      if (this.ws && (this.ws.readyState === WebSocket.CONNECTING || this.ws.readyState === WebSocket.OPEN)) {
+        return
+      }
+      // 重置重连次数，让页面重新可见时能重新连接
+      this.reconnectAttempts = 0
+      console.log('[WebSocket] 页面重新可见，尝试恢复连接')
+      this.connect()
+    }
   }
 
   /**
@@ -28,8 +52,19 @@ class DataUpdateWebSocket {
       return
     }
 
+    // APK 模式：使用注入的后端地址；Web 模式：使用当前页面所在主机
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = `${protocol}//${window.location.host}/ws/data-update`
+    let wsUrl
+    if (API_BASE) {
+      const wsProtocol = API_BASE.startsWith('https') ? 'wss:' : 'ws:'
+      wsUrl = `${wsProtocol}//${API_BASE.replace(/^https?:\/\//, '')}/ws/data-update`
+    } else {
+      wsUrl = `${protocol}//${window.location.host}/ws/data-update`
+    }
+    const token = localStorage.getItem('token')
+    if (token) {
+      wsUrl += `?token=${encodeURIComponent(token)}`
+    }
 
     try {
       this.ws = new WebSocket(wsUrl)

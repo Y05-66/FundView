@@ -33,13 +33,13 @@
       <p class="login-subtitle">创建新账户</p>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="0" size="large">
         <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="用户名" prefix-icon="User" />
+          <el-input v-model="form.username" placeholder="用户名" :prefix-icon="User" />
         </el-form-item>
         <el-form-item prop="phone">
-          <el-input v-model="form.phone" placeholder="手机号" prefix-icon="Phone" />
+          <el-input v-model="form.phone" placeholder="手机号" :prefix-icon="Phone" />
         </el-form-item>
         <el-form-item prop="password">
-          <el-input v-model="form.password" type="password" placeholder="密码" prefix-icon="Lock" show-password @input="checkPasswordStrength" />
+          <el-input v-model="form.password" type="password" placeholder="密码" :prefix-icon="Lock" show-password @input="checkPasswordStrength" />
         </el-form-item>
         <!-- 密码强度指示器 -->
         <div v-if="form.password" class="password-strength">
@@ -49,7 +49,7 @@
           <span class="strength-text" :class="strengthClass">{{ strengthText }}</span>
         </div>
         <el-form-item prop="confirmPassword">
-          <el-input v-model="form.confirmPassword" type="password" placeholder="确认密码" prefix-icon="Lock" show-password
+          <el-input v-model="form.confirmPassword" type="password" placeholder="确认密码" :prefix-icon="Lock" show-password
             @keyup.enter="handleRegister" />
         </el-form-item>
         <div class="avatar-section">
@@ -68,6 +68,9 @@
       <div class="login-footer">
         已有账号？ <el-link type="primary" @click="router.push('/login')">立即登录</el-link>
       </div>
+      <div class="login-back">
+        <el-link type="info" @click="router.push('/welcome')">返回身份选择</el-link>
+      </div>
     </div>
   </div>
 </template>
@@ -78,6 +81,7 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { uploadAvatar } from '@/api/user'
 import { ElMessage } from 'element-plus'
+import { User, Phone, Lock } from '@element-plus/icons-vue'
 import AvatarPicker from '@/components/AvatarPicker.vue'
 
 const router = useRouter()
@@ -199,6 +203,7 @@ async function handleRegister() {
   background: var(--accent-blue, #4f8eff);
   top: -150px;
   right: -100px;
+  animation: orb-breathe 14s ease-in-out infinite;
 }
 
 .bg-orb-2 {
@@ -207,25 +212,64 @@ async function handleRegister() {
   background: var(--accent-purple, #a855f7);
   bottom: -100px;
   left: -100px;
+  animation: orb-breathe 18s ease-in-out infinite reverse;
+}
+
+@keyframes orb-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.15; }
+  50% { transform: scale(1.12); opacity: 0.24; }
 }
 
 .login-card {
   width: 400px;
   padding: 40px;
-  background: var(--bg-surface, rgba(13, 13, 13, 0.8));
+  background: linear-gradient(165deg, var(--bg-surface-hover, rgba(26,26,26,0.8)) 0%, var(--bg-surface, rgba(13,13,13,0.7)) 100%);
   backdrop-filter: blur(30px);
   -webkit-backdrop-filter: blur(30px);
-  border-radius: 16px;
+  border-radius: var(--radius-xl, 20px);
   border: 1px solid var(--border-secondary, var(--tint-08));
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(var(--accent-blue-rgb, 79,142,255), 0.06);
   position: relative;
   z-index: 1;
+  overflow: hidden;
+
+  /* 顶部高光线：仿专业面板玻璃光泽 */
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 1px;
+    background: var(--card-glow-line);
+    z-index: 1;
+  }
+
+  /* 顶部内侧柔光 */
+  &::after {
+    content: '';
+    position: absolute;
+    top: -90px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 420px;
+    height: 160px;
+    background: radial-gradient(closest-side, rgba(var(--accent-blue-rgb, 79,142,255), 0.14), transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
 }
 
 .login-logo {
   text-align: center;
   margin-bottom: 20px;
   color: var(--text-on-accent, #e8e8f0);
+  position: relative;
+  z-index: 1;
+}
+
+.login-logo svg {
+  filter: drop-shadow(0 8px 24px rgba(var(--accent-blue-rgb, 79,142,255), 0.35));
 }
 
 .login-title {
@@ -237,6 +281,8 @@ async function handleRegister() {
   -webkit-text-fill-color: transparent;
   background-clip: text;
   margin-bottom: 6px;
+  position: relative;
+  z-index: 1;
 }
 
 .login-subtitle {
@@ -251,6 +297,12 @@ async function handleRegister() {
   color: var(--text-secondary, #8b8b9e);
   font-size: 14px;
   margin-top: 8px;
+}
+
+.login-back {
+  text-align: center;
+  margin-top: 12px;
+  font-size: 13px;
 }
 
 .avatar-section {
@@ -295,17 +347,17 @@ async function handleRegister() {
 
 .strength-weak .strength-fill,
 .strength-fill.strength-weak {
-  background: #f5222d;
+  background: var(--up-color, #f5484d);
 }
 
 .strength-medium .strength-fill,
 .strength-fill.strength-medium {
-  background: #faad14;
+  background: var(--warning-color, #faad14);
 }
 
 .strength-strong .strength-fill,
 .strength-fill.strength-strong {
-  background: #52c41a;
+  background: var(--down-color, #00c978);
 }
 
 .strength-text {
@@ -315,15 +367,15 @@ async function handleRegister() {
 }
 
 .strength-text.strength-weak {
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
 }
 
 .strength-text.strength-medium {
-  color: #faad14;
+  color: var(--warning-color, #faad14);
 }
 
 .strength-text.strength-strong {
-  color: #52c41a;
+  color: var(--down-color, #00c978);
 }
 
 /* 服务条款 */

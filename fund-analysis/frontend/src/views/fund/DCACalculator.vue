@@ -432,11 +432,11 @@ function renderChart() {
         data: values,
         smooth: true,
         symbol: 'none',
-        lineStyle: { color: '#f5222d', width: 2 },
+        lineStyle: { color: '#f5484d', width: 2 },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(245,34,45,0.2)' },
-            { offset: 1, color: 'rgba(245,34,45,0.01)' }
+            { offset: 0, color: 'rgba(245,72,77,0.2)' },
+            { offset: 1, color: 'rgba(245,72,77,0.01)' }
           ])
         }
       },
@@ -563,11 +563,11 @@ function renderSmartChart() {
       data: smartValues,
       smooth: true,
       symbol: 'none',
-      lineStyle: { color: '#f5222d', width: 2 },
+      lineStyle: { color: '#f5484d', width: 2 },
       areaStyle: {
         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: 'rgba(245,34,45,0.2)' },
-          { offset: 1, color: 'rgba(245,34,45,0.01)' }
+          { offset: 0, color: 'rgba(245,72,77,0.2)' },
+          { offset: 1, color: 'rgba(245,72,77,0.01)' }
         ])
       }
     },
@@ -647,8 +647,8 @@ onUnmounted(() => {
 .dca-page {
   --text-primary: #e8e8f0;
   --text-secondary: #8b8b9e;
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --border-color: rgba(255, 255, 255, 0.06);
 }
 
@@ -823,8 +823,8 @@ onUnmounted(() => {
   text-overflow: ellipsis;
 }
 
-.text-rise { color: #f5222d; }
-.text-fall { color: #52c41a; }
+.text-rise { color: var(--up-color, #f5484d); }
+.text-fall { color: var(--down-color, #00c978); }
 
 /* 响应式 */
 @media (max-width: 768px) {

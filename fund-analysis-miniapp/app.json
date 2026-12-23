@@ -17,6 +17,7 @@
     "pages/profile/profile",
     "pages/settings/settings",
     "pages/ai-chat/ai-chat",
+    "pages/ai-fund-picks/ai-fund-picks",
     "pages/dca-calculator/dca-calculator",
     "pages/screener/screener",
     "pages/style-drift/style-drift",

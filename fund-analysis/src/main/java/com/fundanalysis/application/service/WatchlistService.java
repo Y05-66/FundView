@@ -369,6 +369,7 @@ public class WatchlistService {
             case 5 -> "另类投资";
             case 6 -> "FOF";
             case 7 -> "QDII";
+            case 0 -> "未分类";
             default -> "未知";
         };
     }

@@ -394,6 +394,11 @@ function clearAiHistory(params) {
   return del('/ai/history', params)
 }
 
+// AI 低位选基
+function getAiFundPicks(refresh) {
+  return get('/ai/fund-picks', { refresh: !!refresh })
+}
+
 // ========== 风格漂移 ==========
 
 /**
@@ -766,7 +771,7 @@ module.exports = {
   getClassification, getSectorPerformance,
   login, register, getProfile, updateProfile,
   uploadAvatar,
-  aiChat, getAiHistory, clearAiHistory,
+  aiChat, getAiHistory, clearAiHistory, getAiFundPicks,
   getStyleDriftHistory, detectStyleDrift,
   getManagerProfile, getManagerPerformance, compareManagers,
   smartDcaBacktest,

@@ -142,6 +142,7 @@ public class WatchlistController {
             case 5 -> "另类投资";
             case 6 -> "FOF";
             case 7 -> "QDII";
+            case 0 -> "未分类";
             default -> "未知";
         };
     }
@@ -720,10 +721,6 @@ public class WatchlistController {
         }
 
         try {
-            // 移除 base64 前缀（如果有）
-            if (imageBase64.contains(",")) {
-                imageBase64 = imageBase64.split(",")[1];
-            }
             Map<String, Object> result = screenshotImportService.recognizeFunds(imageBase64);
             return ApiResponse.ok(result);
         } catch (Exception e) {

@@ -1,3 +1,18 @@
+<!--
+  AI 基金助手悬浮组件
+
+  功能：
+  - 可拖动的悬浮小精灵按钮，左右贴边吸附，未读消息角标 + 脉冲提醒
+  - 可拖动、八方向缩放的聊天窗口，附着在按钮一侧
+  - 会话管理：新建/切换/删除对话，本地持久化会话列表与命名
+  - 流式对话：基于 SSE（EventSource）接收 AI 增量回复
+  - 模型管理：查看可用模型、实时切换、重置失败计数
+  - 轻量 Markdown 渲染（先转义 HTML 防止 XSS）
+  - 关闭窗口时收到新回复自动累积未读角标
+
+  使用方式：
+  <AiAssistant />  全局挂载于布局中
+-->
 <template>
   <div class="ai-assistant">
     <!-- 小精灵按钮（可拖动，只能在左右两边） -->
@@ -212,10 +227,12 @@ const btnStyle = computed(() => {
 })
 
 function initBtnY() {
+  // 初始位置：右侧底部，X 半隐藏贴边（-16px 露出提示箭头）
   btnY.value = window.innerHeight - 80
   btnX.value = window.innerWidth - 36 // 右侧：屏幕宽度 - 按钮宽度 + 20px 半隐藏
 }
 
+// 拖动开始：记录起始鼠标位置与按钮位置
 function startBtnDrag(e) {
   isBtnDragging.value = true
   btnSnapping.value = false
@@ -225,9 +242,11 @@ function startBtnDrag(e) {
   document.body.style.userSelect = 'none'
 }
 
+// 拖动过程：垂直跟随鼠标（限界内），水平跟随鼠标，实时切换左右侧
 function onBtnDrag(e) {
   if (!isBtnDragging.value) return
   const dy = e.clientY - btnDragStartY
+  // 位移超过阈值判定为拖动（用于区分点击）
   if (Math.abs(dy) > 3) btnDragMoved = true
 
   // 垂直跟随
@@ -316,6 +335,7 @@ function startWindowDrag(e) {
   document.body.style.userSelect = 'none'
 }
 
+// 窗口拖动过程：按鼠标偏移量实时更新左上角位置
 function onWindowDrag(e) {
   if (!isWindowDragging.value) return
   winPos.value = {
@@ -347,6 +367,7 @@ function startResize(e, dir) {
   document.body.style.userSelect = 'none'
 }
 
+// 缩放过程：按鼠标移动量计算新尺寸与位置，含最小尺寸约束
 function onResize(e) {
   if (!isResizing.value) return
   const dx = e.clientX - resizeStartX
@@ -361,6 +382,7 @@ function onResize(e) {
   if (resizeDir.includes('r')) {
     newW = Math.max(MIN_W, resizeStartW + dx)
   }
+  // 左侧缩放时同步右移 X，保证右边框固定
   if (resizeDir.includes('l')) {
     newW = Math.max(MIN_W, resizeStartW - dx)
     newX = resizeStartPosX + (resizeStartW - newW)
@@ -370,6 +392,7 @@ function onResize(e) {
   if (resizeDir.includes('b')) {
     newH = Math.max(MIN_H, resizeStartH + dy)
   }
+  // 上侧缩放时同步下移 Y，保证下边框固定
   if (resizeDir.includes('t')) {
     newH = Math.max(MIN_H, resizeStartH - dy)
     newY = resizeStartPosY + (resizeStartH - newH)
@@ -403,22 +426,30 @@ function onMouseUp() {
 
 // ========== 生命周期 ==========
 onMounted(async () => {
+  // 初始化按钮位置
   initBtnY()
+  // 恢复会话列表
   loadSessions()
+  // 加载当前会话历史消息
   await loadHistory()
+  // 加载模型可用状态
   loadModelStatus()
+  // 注册全局鼠标事件（拖动/缩放共用）
   document.addEventListener('mousemove', onMouseMove)
   document.addEventListener('mouseup', onMouseUp)
 })
 
 onUnmounted(() => {
+  // 关闭未完成的 SSE 流式连接，避免泄漏
   if (eventSource) eventSource.close()
+  // 移除全局鼠标事件监听
   document.removeEventListener('mousemove', onMouseMove)
   document.removeEventListener('mouseup', onMouseUp)
 })
 
 watch(isExpanded, (val) => {
   if (val) {
+    // 打开窗口时清零未读角标与新消息标记
     unreadCount.value = 0
     hasNewMessage.value = false
     // 打开时重置窗口位置到按钮旁边
@@ -428,6 +459,7 @@ watch(isExpanded, (val) => {
 })
 
 // ========== 会话管理 ==========
+// 从 localStorage 恢复会话列表
 function loadSessions() {
   const saved = localStorage.getItem('ai_sessions')
   if (saved) {
@@ -437,10 +469,12 @@ function loadSessions() {
   }
 }
 
+// 将会话列表持久化到 localStorage
 function saveSessions() {
   localStorage.setItem('ai_sessions', JSON.stringify(sessions.value))
 }
 
+// 新建会话：生成唯一 id，命名「对话 N」，选中新会话
 function newSession() {
   const id = 'session_' + Date.now()
   const name = '对话 ' + (sessions.value.length)
@@ -449,6 +483,7 @@ function newSession() {
   switchSession(id)
 }
 
+// 切换会话：保存当前会话（时间/首条用户消息命中），再加载目标会话历史
 async function switchSession(id) {
   if (currentSessionId.value === id) return
   saveCurrentSession()
@@ -457,6 +492,7 @@ async function switchSession(id) {
   await loadHistory()
 }
 
+// 删除会话：调用后端清理历史，默认对话删除后自动重建
 async function deleteSession(id) {
   try {
     await clearChatHistory(id)
@@ -472,6 +508,7 @@ async function deleteSession(id) {
   }
 }
 
+// 保存当前会话：更新最后时间，若为自动命名对话则用首条用户消息重命名
 function saveCurrentSession() {
   const idx = sessions.value.findIndex(s => s.id === currentSessionId.value)
   if (idx !== -1) {
@@ -486,6 +523,7 @@ function saveCurrentSession() {
   }
 }
 
+// 会话列表时间格式化：刚刚 / N分钟前 / N小时前 / 月-日
 function formatSessionTime(time) {
   if (!time) return ''
   const d = new Date(time)
@@ -502,6 +540,7 @@ function toggleExpand() {
 }
 
 // ========== 聊天功能 ==========
+// 加载当前会话的历史消息（最近50条）
 async function loadHistory() {
   try {
     const history = await getChatHistory(currentSessionId.value, 50)
@@ -511,12 +550,14 @@ async function loadHistory() {
   } catch (e) { /* 静默失败 */ }
 }
 
+// 发送入口：输入校验与防重复提交
 function handleSend() {
   const text = inputText.value.trim()
   if (!text || loading.value) return
   sendMessage(text)
 }
 
+// 发送消息：追加用户消息与流式 AI 消息，建立 SSE 连接接收增量 token
 function sendMessage(text) {
   if (loading.value) return
   messages.value.push({ role: 'user', content: text })
@@ -563,6 +604,7 @@ function sendMessage(text) {
   )
 }
 
+// 清空当前会话的聊天内容（前后端同步清理）
 async function clearCurrentChat() {
   try {
     await clearChatHistory(currentSessionId.value)
@@ -570,6 +612,7 @@ async function clearCurrentChat() {
   } catch (e) { /* 静默 */ }
 }
 
+// 加载模型状态：当前模型与所有可选模型的可用性
 async function loadModelStatus() {
   try {
     const status = await getModelStatus()
@@ -585,6 +628,7 @@ async function loadModelStatus() {
   } catch (e) { /* 静默 */ }
 }
 
+// 切换 AI 模型：调用后端切换接口后刷新模型状态
 async function handleSwitchModel(modelName) {
   if (modelName === currentModel.value) {
     showModelPanel.value = false
@@ -598,6 +642,7 @@ async function handleSwitchModel(modelName) {
   } catch (e) { /* 静默 */ }
 }
 
+// 重置所有模型状态（清除连续失败计数等），完成后刷新列表
 async function handleResetModels() {
   try {
     await resetModels()
@@ -605,6 +650,7 @@ async function handleResetModels() {
   } catch (e) { /* 静默 */ }
 }
 
+// 轻量 Markdown 渲染：先转义 HTML 防 XSS，再执行正则转换
 function renderMarkdown(text) {
   if (!text) return ''
   // 先转义HTML实体防止XSS，再应用markdown转换
@@ -624,6 +670,7 @@ function renderMarkdown(text) {
     .replace(/\n/g, '<br>')
 }
 
+// 滚动消息列表到底部（nextTick 后执行，确保内容渲染完成）
 function scrollToBottom() {
   nextTick(() => {
     if (messagesRef.value) {
@@ -712,7 +759,7 @@ function scrollToBottom() {
     position: absolute;
     top: -4px;
     right: -4px;
-    background: #f5222d;
+    background: var(--up-color, #f5484d);
     color: #fff;
     font-size: 12px;
     min-width: 20px;
@@ -808,10 +855,10 @@ function scrollToBottom() {
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: #52c41a;
+        background: var(--down-color, #00c978);
         transition: background 0.2s;
 
-        &.unavailable { background: #f5222d; }
+        &.unavailable { background: var(--up-color, #f5484d); }
       }
     }
   }
@@ -937,7 +984,7 @@ function scrollToBottom() {
         transition: all 0.2s;
         flex-shrink: 0;
 
-        &:hover { color: #f5222d; background: rgba(245, 34, 45, 0.1); }
+        &:hover { color: var(--up-color, #f5484d); background: rgba(var(--up-rgb, 245,72,77), 0.1); }
       }
     }
   }
@@ -1001,7 +1048,7 @@ function scrollToBottom() {
       border-radius: 50%;
       background: var(--text-tertiary);
 
-      &.available { background: #52c41a; }
+      &.available { background: var(--down-color, #00c978); }
       &.active { background: var(--primary-color); box-shadow: 0 0 6px rgba(79, 142, 255, 0.5); }
     }
   }

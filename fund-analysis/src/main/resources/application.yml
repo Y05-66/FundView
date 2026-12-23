@@ -78,7 +78,651 @@ fund:
     data-source:
       primary: tiantian
       fallback: eastmoney
+    # 美股市场配置：指数白名单、题材板块、兜底股票池均在此维护，代码不写死业务数据
+    us-market:
+      # 美股指数 secid 白名单（从全市场指数中筛选展示）
+      index-secids:
+        - 100.DJIA
+        - 100.NDX
+        - 100.SPX
+      # 美股三大指数期货定义（新浪外盘期货代码 → 展示名称），用于美股板块期货涨跌展示
+      index-futures:
+        - { code: hf_ES, name: 标普500期货 }
+        - { code: hf_NQ, name: 纳斯达克100期货 }
+        - { code: hf_YM, name: 道琼斯期货 }
+      # 题材板块定义及代表标的（可在线调整，无需改代码）
+      theme-sectors:
+        - { code: SEMI, name: 半导体, name-en: Semiconductors, stocks: [SMH, NVDA, AMD, AVGO, TSM, ASML, MU, QCOM, TXN, INTC, SNDK, ARM, AMAT, LRCX, KLAC, ADI] }
+        - { code: MEMORY, name: 存储芯片, name-en: "Memory & Storage", stocks: [MU, WDC, SNDK, SKHY, STX, PSTG] }
+        - { code: CPO, name: "CPO/光模块", name-en: "CPO & Optical", stocks: [COHR, LITE, CIEN, MRVL, ANET, ALAB, AVGO] }
+        - { code: AI, name: AI 算力, name-en: "AI Compute", stocks: [NVDA, AMD, AVGO, MRVL, SMCI, PLTR, VRT, DELL, ARM, ORCL, TSM] }
+        - { code: TECH, name: 大型科技, name-en: "Big Tech", stocks: [AAPL, MSFT, GOOG, META, AMZN, NFLX] }
+        - { code: EV, name: 新能源汽车, name-en: "Electric Vehicles", stocks: [TSLA, NIO, XPEV, LI, RIVN, GM, F, LCID] }
+        - { code: BIO, name: 生物科技, name-en: Biotech, stocks: [LLY, MRNA, AMGN, GILD, PFE, REGN, VRTX, ABBV, BNTX] }
+        - { code: GOLD, name: 黄金矿业, name-en: "Gold & Miners", stocks: [GLD, NEM, AEM, GOLD, AU, WPM, KGC] }
+        - { code: ENER, name: 石油天然气, name-en: "Oil & Gas", stocks: [XOM, CVX, COP, OXY, SLB, FANG, EOG] }
+        - { code: CLOUD, name: 云计算, name-en: "Cloud Computing", stocks: [ORCL, CRM, ADBE, NOW, CRWD, SNOW, DDOG, MDB, WDAY] }
+        - { code: FINTECH, name: 金融科技, name-en: Fintech, stocks: [PYPL, XYZ, AXP, V, MA, COIN, HOOD, SOFI, AFRM, BN] }
+        - { code: CYBER, name: 网络安全, name-en: Cybersecurity, stocks: [CRWD, PANW, ZS, FTNT, OKTA] }
+      # 兜底热门股票池：仅当自动发现失败时使用（保持充足数量，保证页面展示内容丰富）
+      fallback-hot-stocks:
+        - AAPL
+        - MSFT
+        - NVDA
+        - GOOG
+        - GOOGL
+        - AMZN
+        - META
+        - TSLA
+        - AMD
+        - INTC
+        - AVGO
+        - NFLX
+        - ORCL
+        - CRM
+        - ADBE
+        - QCOM
+        - TXN
+        - MU
+        - AMAT
+        - LRCX
+        - ASML
+        - TSM
+        - ARM
+        - MRVL
+        - PLTR
+        - SMCI
+        - DELL
+        - SNOW
+        - CRWD
+        - PANW
+        - FTNT
+        - ZS
+        - COIN
+        - HOOD
+        - PYPL
+        - XYZ
+        - V
+        - MA
+        - AXP
+        - JPM
+        - GS
+        - MS
+        - BAC
+        - XOM
+        - CVX
+        - COP
+        - SLB
+        - LLY
+        - MRNA
+        - ABBV
+        - GILD
+        - PFE
+        - JNJ
+        - UNH
+        - WMT
+        - COST
+        - DIS
+        - KO
+        - PEP
+    # 全市场指数代码映射：东财 secid ↔ 腾讯/同花顺代码
+    index-code:
+      expected-secids:
+        - 1.000001
+        - 0.399001
+        - 0.399006
+        - 1.000016
+        - 1.000688
+        - 100.HSI
+        - 124.HSTECH
+        - 100.DJIA
+        - 100.NDX
+        - 100.SPX
+        - 100.KS11
+      # A股成交额统计指数（沪深两市实时成交额汇总口径，前端按 cnAmount 标记过滤）
+      cn-amount-secids:
+        - 1.000001
+        - 0.399001
+      tencent-mappings:
+        - { code: sh000001, target: 1.000001, name: 上证指数 }
+        - { code: sz399001, target: 0.399001, name: 深证成指 }
+        - { code: sz399006, target: 0.399006, name: 创业板指 }
+        - { code: sh000016, target: 1.000016, name: 上证50 }
+        - { code: sh000688, target: 1.000688, name: 科创50 }
+        - { code: hkHSI, target: 100.HSI, name: 恒生指数 }
+        - { code: hkHSTECH, target: 124.HSTECH, name: 恒生科技 }
+        - { code: us.DJI, target: 100.DJIA, name: 道琼斯 }
+        - { code: us.IXIC, target: 100.NDX, name: 纳斯达克 }
+        - { code: us.INX, target: 100.SPX, name: 标普500 }
+        - { code: kri_KS11, target: 100.KS11, name: 韩国KOSPI }
+      secid-to-tencent:
+        - { code: 1.000001, target: sh000001 }
+        - { code: 0.399001, target: sz399001 }
+        - { code: 0.399006, target: sz399006 }
+        - { code: 1.000016, target: sh000016 }
+        - { code: 1.000688, target: sh000688 }
+        - { code: 100.HSI, target: hkHSI }
+        - { code: 124.HSTECH, target: hkHSTECH }
+        - { code: 100.DJIA, target: us.DJI }
+        - { code: 100.NDX, target: us.IXIC }
+        - { code: 100.SPX, target: us.INX }
+        - { code: 100.KS11, target: kri_KS11 }
+      secid-to-ths:
+        - { code: 1.000001, target: hs_1A0001 }
+        - { code: 0.399001, target: hs_399001 }
+        - { code: 0.399006, target: hs_399006 }
+        - { code: 1.000016, target: hs_000016 }
+        - { code: 1.000688, target: hs_000688 }
+      overseas-indices:
+        - { code: b_KOSPI, target: 100.KS11, name: 韩国KOSPI }
+    # 市场区域配置
+    market-region:
+      us-eu-markets: [US, EU, UK, DE, FR]
+      hk-markets: [HK]
+    # 文件上传类型白名单
+    file-storage:
+      allowed-types:
+        - image/jpeg
+        - image/png
+        - image/gif
+    # AI 助手市场关键词
+    ai-helper:
+      market-keywords:
+        - 市场
+        - 大盘
+        - 行情
+        - 走势
+        - 涨跌
+        - 指数
+        - 板块
+        - 涨幅
+        - 跌幅
+        - 今天
+        - 今日
+        - 最近
+        - 近期
+        - 股市
+        - A股
+        - 港股
+        - 美股
+        - 上证
+        - 深证
+        - 创业板
+        - 科创
+        - 恒生
+        - 纳斯达克
+        - 标普
+        - 道琼斯
+        - 牛市
+        - 熊市
+        - 震荡
+        - 反弹
+        - 回调
+        - 暴跌
+        - 暴涨
+    # 基金排行业务配置
+    ranking:
+      # 常用排行排序维度（用于预热与定时刷新）
+      preheat-sort-fields:
+        - rzdf
+        - 1z
+        - 1y
+        - 3y
+        - 6y
+        - ln
+      # 香港/欧美等海外基金名称关键词（用于构建海外基金子查询）
+      overseas-fund-name-keywords:
+        - QDII
+        - 全球
+        - 海外
+        - 纳斯达克
+        - 标普
+        - 美股
+        - 美国
+        - 欧洲
+        - 德国
+        - 英国
+        - 法国
+        - 日经
+        - 恒生
+        - 中概
+      # QDII 基金名称关键词（用于调度器识别需要专用更新的 QDII/海外基金）
+      qdii-fund-name-keywords:
+        - QDII
+        - 全球
+        - 海外
+        - 纳斯达克
+        - 标普
+        - 日经
+        - 恒生
+        - 中概
+      # 排行类型公开名称映射：类型码 → 展示名称（前端导出文件名、页面标题等）
+      type-names:
+        hot: 热门排行
+        return1w: 近1周涨幅
+        return1m: 近1月涨幅
+        return1y: 近1年涨幅
+        scale: 规模排行
+        fee: 费率排行
+    # 板块分类配置：概念板块/行业板块/持仓穿透关键词全部在此维护，代码不写死板块数据
+    sector:
+      # 概念板块关键词映射：板块名 → 关键词列表
+      concept-keywords:
+        半导体: [半导体, 芯片, 集成电路, 晶圆]
+        光伏: [光伏, 太阳能, 硅, HJT, TOPCon, 钙钛矿]
+        锂电新能源: [锂电, 锂电池, 新能源车, 动力电池, 储能]
+        风电: [风电, 风力发电, 海上风电]
+        氢能: [氢能, 氢能源, 燃料电池]
+        储能: [储能, 新型储能, 电化学储能]
+        碳中和: [碳中和, 低碳, "绿色", ESG, 环保, 清洁]
+        电力: [电力, 电网, 输配电, 特高压]
+        医药综合: [医药, 医疗, 制药, "药"]
+        生物科技: [生物, 基因, 细胞, 免疫, 抗体]
+        医疗器械: [医疗器械, 医疗设备, 体外诊断]
+        中药: [中药, 中医, 中医药]
+        创新药: [创新药, 新药, CRO, CDMO]
+        医疗服务: [医疗服务, 医院, 连锁医疗]
+        白酒: [白酒, 茅台, 酱酒]
+        食品饮料: [食品, 饮料, 乳制品, 调味品]
+        消费电子: [消费电子, 可穿戴, 智能穿戴]
+        家电: [家电, 家用电器, 白色家电, 智能家居]
+        汽车: [汽车, 新能源车, 智能驾驶, 自动驾驶, 车联网]
+        旅游酒店: [旅游, 酒店, 航空, 出行]
+        教育: [教育, 培训, 在线教育]
+        消费综合: [消费, 消费升级, 内需, 零售]
+        银行: [银行, 银行业]
+        证券: [证券, 券商, 投行]
+        保险: [保险, 寿险, 财险]
+        金融综合: [金融, 金融科技, 互联网金融]
+        房地产: [房地产, 地产, 物业, 商业地产]
+        基建: [基建, 基础设施, 城投]
+        建材: [建材, 水泥, 玻璃, 陶瓷]
+        钢铁: [钢铁, 特钢, 普钢]
+        煤炭: [煤炭, 焦煤, 焦炭]
+        石油石化: [石油, 石化, 天然气, 油气]
+        有色金属: [有色, 铜, 铝, 锌, 黄金, 贵金属, 稀土]
+        化工: [化工, 化学, 新材料]
+        农业: [农业, 种植, 养殖, 畜牧, 饲料, 种业]
+        传媒: [传媒, 影视, 电影, 电视剧]
+        游戏: [游戏, 电竞, 手游, 网络游戏]
+        军工: [军工, 国防, 航空航天, 导弹, 卫星]
+        物流: [物流, 快递, 供应链]
+        航运港口: [航运, 港口, 船舶]
+        铁路公路: [铁路, 公路, 轨道交通]
+        国企改革: [国企, 央企, 国企改革]
+        北交所: [北交所, 新三板]
+        沪深港通: [沪港通, 深港通, 港股通, 互联互通]
+        养老: [养老, 老龄, 银发]
+        安全: [安全, 网安, 信息安全, 网络安全]
+        CPO: [CPO, 共封装光学, 光模块, 光通信, 光互联]
+        人工智能: [人工智能, AI, 智能, 机器学习, 深度学习]
+        机器人: [机器人, 工业机器人, 服务机器人]
+        5G通信: [5G, 6G, 通信, 物联网, 车联网]
+        云计算: [云计算, 大数据, 数据, 算力]
+        互联网: [互联网, 网络, 平台经济]
+        软件信息: [软件, 信息技术, 计算机, IT]
+        科技综合: [科技, 科创, 创新科技, 高新]
+      # 行业板块关键词映射（与概念板块不同，用于行业涨幅统计）
+      industry-keywords:
+        银行: [银行]
+        证券: [证券, 券商]
+        保险: [保险]
+        房地产: [房地产, 地产]
+        医药: [医药, 医疗, 制药, 生物, 创新药, 中药, 疫苗]
+        食品饮料: [食品, 饮料, 白酒, 乳制品, 调味品]
+        家电: [家电, 家用电器, 智能家居]
+        汽车: [汽车, 新能源车, 智能驾驶, 自动驾驶]
+        电子: [电子, 半导体, 芯片, 消费电子, 元器件]
+        计算机: [计算机, 软件, 信息技术, "IT", 信创]
+        通信: [通信, 5G, 6G, 光通信, 光纤]
+        传媒: [传媒, 影视, 游戏, 广告, 出版]
+        军工: [军工, 国防, 航空航天, 导弹, 卫星]
+        农业: [农业, 种植, 养殖, 畜牧, 饲料, 种业]
+        钢铁: [钢铁, 特钢]
+        煤炭: [煤炭, 焦煤]
+        有色金属: [有色, 铜, 铝, 黄金, 贵金属, 稀土, 锂]
+        化工: [化工, 化学, 新材料, 石化]
+        建材: [建材, 水泥, 玻璃, 陶瓷]
+        电力: [电力, 电网, 特高压, 新能源发电]
+        交通运输: [物流, 航运, 港口, 铁路, 公路, 航空]
+        机械设备: [机械, 设备, 工业母机, 自动化]
+        纺织服装: [纺织, 服装, 时尚]
+        商业贸易: [商业, 贸易, 零售, 电商]
+        休闲服务: [旅游, 酒店, 餐饮, 休闲]
+        公用事业: [公用事业, 水务, 燃气, 环保]
+      # 基金子类型 → 板块 映射
+      sub-type-to-sector:
+        科技主题: [科技综合]
+        消费主题: [消费综合]
+        医药主题: [医药综合]
+        金融主题: [金融综合]
+        人工智能主题: [人工智能]
+        新能源主题: [锂电新能源]
+        数字经济主题: [云计算, 软件信息]
+        低碳主题: [碳中和]
+        "ESG主题": [碳中和]
+        军工主题: [军工]
+        碳中和主题: [碳中和]
+        半导体主题: [半导体]
+        汽车主题: [汽车]
+        芯片主题: [半导体]
+        环保主题: [碳中和]
+        农业主题: [农业]
+        地产主题: [房地产]
+        光伏主题: [光伏]
+        传媒主题: [传媒]
+        白酒主题: [白酒]
+        红利型: [高股息]
+        蓝筹型: [蓝筹]
+      # 重仓股名称关键词 → 板块 映射（持仓穿透兜底）
+      stock-keywords:
+        半导体: [中芯国际, 华虹, 韦尔, 兆易, 澜起, 寒武纪, 海光, 北方华创, 中微公司, 卓胜微, 士兰微]
+        光伏: [隆基, 通威, 阳光电源, 天合光能, 晶澳, 晶科, 福斯特, 正泰]
+        锂电新能源: [宁德时代, 亿纬锂能, 国轩高科, 恩捷股份, 璞泰来, 当升科技, 德赛电池]
+        白酒: [贵州茅台, 五粮液, 泸州老窖, 山西汾酒, 洋河股份, 古井贡酒, 舍得酒业]
+        食品饮料: [伊利股份, 海天味业, 双汇发展, 东鹏饮料, 安琪酵母, 洽洽食品]
+        医药综合: [恒瑞医药, 药明康德, 迈瑞医疗, 爱尔眼科, 片仔癀, 云南白药, 智飞生物, 沃森生物]
+        生物科技: [药明生物, 科伦药业, 长春高新, 康泰生物, 泰格医药, 凯莱英]
+        银行: [工商银行, 招商银行, 农业银行, 建设银行, 兴业银行, 平安银行, 宁波银行]
+        证券: [中信证券, 东方财富, 华泰证券, 国泰君安, 海通证券, 中金公司]
+        保险: [中国平安, 中国人寿, 新华保险, 中国太保, 中国人保]
+        汽车: [比亚迪, 长城汽车, 长安汽车, 上汽集团, 广汽集团, 赛力斯]
+        军工: [中航沈飞, 中航西飞, 航发动力, 中国船舶, 中国重工, 光威复材, 航天电器]
+        煤炭: [中国神华, 陕西煤业, 兖矿能源, 中煤能源, 潞安环能]
+        石油石化: [中国石油, 中国石化, 中国海油, 新奥股份, 广汇能源]
+        有色金属: [紫金矿业, 山东黄金, 中金黄金, 赣锋锂业, 华友钴业, 北方稀土, 洛阳钼业]
+        化工: [万华化学, 恒力石化, 荣盛石化, 卫星化学, 宝丰能源, 华鲁恒升]
+        电力: [长江电力, 华能国际, 国电电力, 华电国际, 三峡能源, 川投能源]
+        房地产: [万科A, 保利发展, 招商蛇口, 金地集团, 华发股份]
+        传媒: [分众传媒, 芒果超媒, 光线传媒, 万达电影, 三七互娱]
+        游戏: [腾讯控股, 网易, 三七互娱, 恺英网络, 完美世界]
+        农业: [牧原股份, 温氏股份, 新希望, 大北农, 海大集团]
+        家电: [美的集团, 格力电器, 海尔智家, 石头科技, 苏泊尔, 九阳股份]
+        消费电子: [立讯精密, 歌尔股份, 蓝思科技, 领益智造, 闻泰科技]
+        云计算: [阿里巴巴, 腾讯控股, 百度, 金山办公, 用友网络, 广联达]
+        人工智能: [科大讯飞, 商汤科技, 云从科技, 生物股份]
+        安全: [启明星辰, 奇安信, 深信服, 安恒信息, 绿盟科技]
+        建材: [海螺水泥, 天山股份, 东方雨虹, 北新建材, 中国巨石]
+        钢铁: [宝钢股份, 鞍钢股份, 河钢股份, 华菱钢铁, 南钢股份]
+        机械: [三一重工, 中联重科, 徐工机械, 恒立液压, 潍柴动力]
+        铁路公路: [京沪高铁, 中国中铁, 中国铁建, 大秦铁路, 招商公路]
+        物流: [顺丰控股, 中远海控, 圆通速递, 申通快递, 韵达股份]
+        航运港口: [中远海控, 招商轮船, 上港集团, 宁波港, 青岛港]
+        航空: [中国国航, 南方航空, 东方航空, 春秋航空, 吉祥航空]
+        食品龙头: []
+        免税: [中国中免, 王府井, 格力地产]
+        基建: [中国建筑, 中国交建, 中国中铁, 中国铁建, 中国化学]
+      # 基金类型兜底名称映射：类型码 → 名称
+      fallback-type-name:
+        1: 股票型
+        2: 混合型
+        3: 债券型
+        4: 货币型
+        5: 另类投资
+        6: FOF
+        7: QDII
+      # 基金类型兜底标签集合（用于过滤 tags 中的类型标签，不属于真正的板块）
+      fallback-type-labels:
+        - 股票型
+        - 混合型
+        - 债券型
+        - 货币型
+        - 另类投资
+        - FOF
+        - QDII
+      # 热门板块关键词（前端用于筛选热门板块与高亮标记）
+      hot-keywords:
+        - CPO
+        - 存储芯片
+        - 半导体
+        - 芯片
+        - 人工智能
+        - AI
+        - 机器人
+        - 光伏
+        - 锂电
+        - 算力
+        - 自动驾驶
+        - 低空经济
+        - 消费电子
+        - GPU
+        - 光模块
+        - Sora
+        - AIGC
+        - 华为
+        - 新能源
+        - 6G
+        - 量子
+        - 脑机接口
+        - 卫星
+        - 固态电池
+        - 鸿蒙
+        - 信创
+    # 基金分类配置：基金类型、子类型关键词、美股基金识别关键词
+    fund-classify:
+      # 基金类型分类映射：类型码 → 分类信息
+      fund-types:
+        1: { code: 1, name: 股票型, description: 主要投资于股票市场, risk-level: 高风险 }
+        2: { code: 2, name: 混合型, description: 股票和债券混合投资, risk-level: 中高风险 }
+        3: { code: 3, name: 债券型, description: 主要投资于债券市场, risk-level: 中低风险 }
+        4: { code: 4, name: 货币型, description: 投资于货币市场工具, risk-level: 低风险 }
+        5: { code: 5, name: 另类投资, description: 商品、REITs等另类资产, risk-level: 中高风险 }
+        6: { code: 6, name: FOF, description: 基金中的基金, risk-level: 中风险 }
+        7: { code: 7, name: QDII, description: 投资海外市场, risk-level: 中高风险 }
+        8: { code: 8, name: 美股基金, description: 主要投资美国股票市场, risk-level: 高风险 }
+      # 子类型关键词映射：关键词 → 子类型
+      sub-type-keywords:
+        指数: 指数型
+        ETF: ETF
+        增强: 增强指数型
+        量化: 量化型
+        价值: 价值型
+        成长: 成长型
+        红利: 红利型
+        蓝筹: 蓝筹型
+        偏股: 偏股混合型
+        偏债: 偏债混合型
+        灵活: 灵活配置型
+        平衡: 平衡混合型
+        纯债: 纯债型
+        信用: 信用债型
+        可转债: 可转债型
+        短债: 短债型
+        中短: 中短债型
+        科技: 科技主题
+        医药: 医药主题
+        消费: 消费主题
+        新能源: 新能源主题
+        半导体: 半导体主题
+        芯片: 芯片主题
+        军工: 军工主题
+        金融: 金融主题
+        地产: 地产主题
+        农业: 农业主题
+        白酒: 白酒主题
+        汽车: 汽车主题
+        光伏: 光伏主题
+        碳中和: 碳中和主题
+        ESG: ESG主题
+        数字经济: 数字经济主题
+        人工智能: 人工智能主题
+        游戏: 游戏主题
+        传媒: 传媒主题
+        环保: 环保主题
+        低碳: 低碳主题
+      # 美股基金兜底名称关键词（市场区域字段缺失时的降级识别）
+      us-stock-name-keywords:
+        - 美股
+        - 美国
+        - 纳斯达克
+        - 标普
+      # 美股基金热门搜索关键词（前端搜索框提示标签）
+      us-hot-search-keywords:
+        - 纳斯达克
+        - 标普500
+        - 道琼斯
+        - QDII
+    # 用户风险偏好等级配置（个人中心展示与下拉选项，代码不写死）
+    user-risk-levels:
+      - { level: 1, label: "保守型(R1)", tag: info }
+      - { level: 2, label: "稳健型(R2)", tag: success }
+      - { level: 3, label: "平衡型(R3)", tag: "" }
+      - { level: 4, label: "进取型(R4)", tag: warning }
+      - { level: 5, label: "激进型(R5)", tag: danger }
+    # 基金筛选器配置（前端筛选预设选项，代码不写死）
+    screener:
+      # 风险等级筛选选项：value → 标签
+      risk-options:
+        "": 不限
+        low: 低风险
+        medium: 中风险
+        high: 高风险
+    # 公司官网兜底映射（Yahoo 反查失败时使用，用于获取公司 favicon）
+    website:
+      a-websites:
+        600519: https://www.moutai.com.cn
+        000858: https://www.wuliangye.com.cn
+        600036: https://www.cmbchina.com
+        601318: https://www.pingan.com
+        600030: https://www.citics.com
+        601398: https://www.icbc.com.cn
+        601939: https://www.ccb.com
+        600000: https://www.spdb.com.cn
+        601988: https://www.boc.cn
+        601166: https://www.fib.com.cn
+        600016: https://www.cmbc.com.cn
+        000001: https://bank.pingan.com
+        600887: https://www.yili.com
+        601888: https://www.ctgdutyfree.com.cn
+        600900: https://www.cypc.com.cn
+        601088: https://www.shenhua.com.cn
+        600028: https://www.sinopec.com
+        601857: https://www.petrochina.com.cn
+        601899: https://www.zjky.cn
+        603288: https://www.chinahdl.com.cn
+        000333: https://www.midea.com
+        000651: https://www.gree.com.cn
+        002415: https://www.hikvision.com
+        600276: https://www.hengrui.com
+        600309: https://www.wanhuamini.com
+        600690: https://www.haier.net
+        601012: https://www.longi.com
+        601668: https://www.cscec.com
+        000725: https://www.boe.com
+        601138: https://www.foxconn.com
+        600031: https://www.sany.com.cn
+        600104: https://www.saicmotor.com
+        002594: https://www.byd.com
+        601633: https://www.gwm.com.cn
+        000002: https://www.vanke.com
+        600585: https://www.conch.cn
+        600809: https://www.fenjiu.com.cn
+        000568: https://www.lzlj.com
+        000596: https://www.nianguku.com
+        600660: https://www.fuzhouglass.com
+        002352: https://www.sf-express.com
+        601111: https://www.airchina.com.cn
+        600029: https://www.csair.com
+        601021: https://www.ceair.com
+        603259: https://www.arcsoft.com
+        688981: https://www.smics.com
+        688012: https://www.amat.com
+        300750: https://www.catl.com
+        300059: https://www.eastmoney.com
+        600570: https://www.hundsun.com
+        002230: https://www.iflytek.com
+        002475: https://www.luxshare-ict.com
+        002460: https://www.ganfenglithium.com
+        002371: https://www.naura.com
+        600438: https://www.tongwei.com
+        601100: https://www.hngroup.com.cn
+        603501: https://www.verisilicon.com
+        002049: https://www.tsinghua-unigroup.com.cn
+        603986: https://www.icrd.com.cn
+        603160: https://www.htgd.com.cn
+        002027: https://www.hundsun.com
+      us-websites:
+        AAPL: https://www.apple.com
+        MSFT: https://www.microsoft.com
+        GOOGL: https://www.google.com
+        GOOG: https://www.google.com
+        AMZN: https://www.amazon.com
+        META: https://www.meta.com
+        TSLA: https://www.tesla.com
+        NVDA: https://www.nvidia.com
+        TSM: https://www.tsmc.com
+        AVGO: https://www.broadcom.com
+        ORCL: https://www.oracle.com
+        CSCO: https://www.cisco.com
+        ADBE: https://www.adobe.com
+        CRM: https://www.salesforce.com
+        AMD: https://www.amd.com
+        INTC: https://www.intel.com
+        QCOM: https://www.qualcomm.com
+        MU: https://www.micron.com
+        AMAT: https://www.appliedmaterials.com
+        LRCX: https://www.lamresearch.com
+        KLAC: https://www.kla.com
+        MRVL: https://www.marvell.com
+        SNPS: https://www.synopsys.com
+        CDNS: https://www.cadence.com
+        MELI: https://www.mercadolibre.com
+        PYPL: https://www.paypal.com
+        XYZ: https://block.xyz
+        SHOP: https://www.shopify.com
+        SE: https://www.sea.com
+        GRAB: https://www.grab.com
+        BABA: https://www.alibabagroup.com
+        JD: https://www.jd.com
+        PDD: https://www.pinduoduo.com
+        BIDU: https://www.baidu.com
+        NIO: https://www.nio.com
+        LI: https://www.lixiang.com
+        XPEV: https://www.xiaopeng.com
+        CIEN: https://www.ciena.com
+        COHR: https://www.coherent.com
+        LITE: https://www.lumentum.com
+        GLW: https://www.corning.com
+        VIAV: https://www.viavisolutions.com
+        SNDK: https://www.westerndigital.com
+        TER: https://www.teradyne.com
+        AEIS: https://www.advancedenergy.com
+      hk-websites:
+        09988: https://www.alibabagroup.com
+        09618: https://www.jd.com
+        03690: https://www.meituan.com
+        09999: https://www.netease.com
+        01810: https://www.mi.com
+        00700: https://www.tencent.com
+        09888: https://www.baidu.com
+        09961: https://www.trip.com
+        01024: https://www.kuaishou.com
+        09626: https://www.bilibili.com
+        02015: https://www.lixiang.com
+        09866: https://www.nio.com
+        09868: https://www.xiaopeng.com
+        00941: https://www.chinamobile.com
+        00883: https://www.cnooc.com
+        01398: https://www.icbc.com.cn
+        03988: https://www.bank-of-china.com
+        00939: https://www.ccb.com
+        01288: https://www.abchina.com
+        00388: https://www.hkex.com.hk
+        09926: https://www.akesobio.com
+        01801: https://www.innoventbio.com
+        03692: https://www.hspharm.com
+        01093: https://www.cspc.com.hk
+        01177: https://www.sinopharmtd.com
+        01530: https://www.3sbio.com
+        09688: https://www.zailaboratory.com
+        09995: https://www.remegen.com
+    # 节假日数据自动获取配置（timor.tech 免费接口）
+    holiday-api:
+      enabled: true  # 是否启用远程自动获取，false 时仅使用内置静态数据
+      url: https://timor.tech/api/holiday/year/{year}  # {year} 将被替换为年份
+      timeout-seconds: 20  # 单次请求超时时间
+      cache-ttl-days: 1  # Redis 缓存有效期（天）
 
 # CORS 配置（逗号分隔的允许来源）
 cors:
-  allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
+  allowed-origins: ${CORS_ALLOWED_ORIGINS:*}

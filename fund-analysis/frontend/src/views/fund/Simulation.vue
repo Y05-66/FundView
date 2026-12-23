@@ -811,11 +811,11 @@ onUnmounted(() => {
 }
 
 .text-rise {
-  color: #f5222d !important;
+  color: var(--up-color, #f5484d) !important;
 }
 
 .text-fall {
-  color: #52c41a !important;
+  color: var(--down-color, #00c978) !important;
 }
 
 .section-header {

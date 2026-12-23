@@ -79,6 +79,9 @@ public class FundDataService {
     /** Redis 缓存服务 */
     private final RedisCacheService redisCacheService;
 
+    /** 外部业务配置（美股关键词等均来自 application.yml，代码不写死） */
+    private final com.fundanalysis.config.FundAnalysisProperties fundAnalysisProperties;
+
     /**
      * 分页查询基金列表（默认按日涨幅降序排列）
      *
@@ -131,15 +134,33 @@ public class FundDataService {
         if (sortByDailyReturn) {
             // 优化：使用 JOIN 查询替代关联子查询
             LocalDate today = LocalDate.now();
-            boolean isTradingDay = tradingDayUtil.isTradingDay(today);
             String sortDate;
             int estimateFlag;
-            if (isTradingDay) {
+            // 三段式估实判断（与 fetchDailyReturns 的回退逻辑保持一致）：
+            // 1. 今日实际净值已公布（收盘后）→ 按今日实际涨幅排序
+            // 2. 否则今日存在盘中估值 → 按今日估值排序
+            // 3. 否则（盘前/非交易日）→ 回退上一交易日实际涨幅
+            boolean todayHasActual = fundNavMapper.selectCount(
+                    new QueryWrapper<FundNavEntity>()
+                            .eq("nav_date", today)
+                            .eq("is_estimate", 0)
+                            .isNotNull("daily_return")) > 0;
+            if (todayHasActual) {
                 sortDate = today.toString();
-                estimateFlag = 1;
-            } else {
-                sortDate = tradingDayUtil.getPreviousTradingDay(today).toString();
                 estimateFlag = 0;
+            } else {
+                boolean todayHasEstimate = fundNavMapper.selectCount(
+                        new QueryWrapper<FundNavEntity>()
+                                .eq("nav_date", today)
+                                .eq("is_estimate", 1)
+                                .isNotNull("daily_return")) > 0;
+                if (todayHasEstimate) {
+                    sortDate = today.toString();
+                    estimateFlag = 1;
+                } else {
+                    sortDate = tradingDayUtil.getPreviousTradingDay(today).toString();
+                    estimateFlag = 0;
+                }
             }
 
             List<String> keywordTokens = hasKeyword
@@ -171,10 +192,11 @@ public class FundDataService {
                     records = fundInfoMapper.selectList(usWrapper);
                     // 补充 daily_return 数据（通过 fetchDailyReturns 在后面处理）
                 } else {
-                    // fallback：market_region 未设置，使用名称关键词
+                    // fallback：market_region 未设置，使用名称关键词（来自外部配置）
+                    List<String> usKeywords = fundAnalysisProperties.getFundClassify().getUsStockNameKeywords();
                     queryFundType = null;
-                    queryKeyword = "美股 美国 纳斯达克 标普";
-                    keywordTokens = Arrays.asList("美股", "美国", "纳斯达克", "标普");
+                    queryKeyword = String.join(" ", usKeywords);
+                    keywordTokens = new ArrayList<>(usKeywords);
                     total = fundInfoMapper.countFunds(queryFundType, queryKeyword, keywordTokens);
                     records = fundInfoMapper.selectFundsSortedByDailyReturn(
                             sortDate, estimateFlag, queryFundType, queryKeyword, keywordTokens, offset, size, sortOrder);
@@ -197,13 +219,14 @@ public class FundDataService {
                     if (usCount > 0) {
                         wrapper.eq("market_region", "US");
                     } else {
-                        // fallback：名称关键词
-                        wrapper.and(w -> w
-                                .like("fund_name", "美股").or()
-                                .like("fund_name", "美国").or()
-                                .like("fund_name", "纳斯达克").or()
-                                .like("fund_name", "标普")
-                        );
+                        // fallback：名称关键词（来自外部配置）
+                        List<String> usKeywords = fundAnalysisProperties.getFundClassify().getUsStockNameKeywords();
+                        wrapper.and(w -> {
+                            QueryWrapper<FundInfoEntity> qw = w;
+                            for (String kw : usKeywords) {
+                                qw = qw.or().like("fund_name", kw);
+                            }
+                        });
                     }
                 } else {
                     wrapper.eq("fund_type", fundType);
@@ -371,6 +394,16 @@ public class FundDataService {
                 if (dataDateMap != null) dataDateMap.put(nav.getFundCode(), prevTradingDay);
             }
 
+            // 数据库没有实际净值数据时，实时调用东方财富API补查已公布的真实涨幅
+            // 只要 API 返回了实际涨幅（navDate >= 上一交易日即可），就应显示"实"
+            List<String> missingActual = fundCodes.stream()
+                    .filter(code -> !dailyReturnMap.containsKey(code))
+                    .toList();
+            if (!missingActual.isEmpty()) {
+                backfillActualNavFromApi(missingActual, dailyReturnMap, isEstimateMap, dataDateMap,
+                        prevTradingDay, true);
+            }
+
             // 对于没有实际数据的基金，尝试使用估值数据
             List<String> missingFunds = fundCodes.stream()
                     .filter(code -> !dailyReturnMap.containsKey(code))
@@ -403,7 +436,7 @@ public class FundDataService {
                                     .last("LIMIT 1"));
                     if (latestNav != null && latestNav.getDailyReturn() != null) {
                         dailyReturnMap.put(code, latestNav.getDailyReturn());
-                        isEstimateMap.put(code, true);
+                        isEstimateMap.put(code, latestNav.getIsEstimate() == 1);
                         if (dataDateMap != null && latestNav.getNavDate() != null) {
                             dataDateMap.put(code, latestNav.getNavDate());
                         }
@@ -427,6 +460,18 @@ public class FundDataService {
             dailyReturnMap.put(nav.getFundCode(), nav.getDailyReturn());
             isEstimateMap.put(nav.getFundCode(), false);
             if (dataDateMap != null) dataDateMap.put(nav.getFundCode(), today);
+        }
+
+        // Step 1.2: 数据库缺少今日实际净值时，实时调用东方财富API补查
+        // 仅采用 navDate >= today 的数据（实际净值已公布才会返回今日日期），
+        // 盘中时段API最多返回上一交易日（navDate < today），会被过滤而不会污染估值逻辑。
+        // 交易时段（估值窗口内）实际净值尚未公布，无需调用API徒增请求。
+        List<String> missingActualToday = fundCodes.stream()
+                .filter(code -> !dailyReturnMap.containsKey(code))
+                .toList();
+        if (!missingActualToday.isEmpty() && !tradingDayUtil.isEstimateTimeWindow()) {
+            backfillActualNavFromApi(missingActualToday, dailyReturnMap, isEstimateMap, dataDateMap,
+                    today, true);
         }
 
         // Step 1.5: For funds with timezone lag (US/Europe), use recent actual data if available
@@ -466,7 +511,8 @@ public class FundDataService {
             // - 美股活跃时段（盘前/盘中/盘后）：显示今天的估值（实时跟踪美股涨跌）
             // - 美股休市期间：显示最近的实际涨幅（基金公司公布的净值）
             UsSession usSession = tradingDayUtil.getUsSession();
-            boolean isUsMarketActive = usSession == UsSession.PRE_MARKET
+            boolean isUsMarketActive = usSession == UsSession.NIGHT
+                    || usSession == UsSession.PRE_MARKET
                     || usSession == UsSession.REGULAR
                     || usSession == UsSession.AFTER_HOURS;
             for (String code : timezoneLagCodes) {
@@ -619,7 +665,7 @@ public class FundDataService {
                                 .last("LIMIT 1"));
                 if (latestNav != null && latestNav.getDailyReturn() != null) {
                     dailyReturnMap.put(code, latestNav.getDailyReturn());
-                    isEstimateMap.put(code, true);
+                    isEstimateMap.put(code, latestNav.getIsEstimate() == 1);
                     if (dataDateMap != null && latestNav.getNavDate() != null) {
                         dataDateMap.put(code, latestNav.getNavDate());
                     }
@@ -638,6 +684,106 @@ public class FundDataService {
                 cacheData.put(e.getKey(), v);
             }
             redisCacheService.set(cacheKey, cacheData, ttl, ttlUnit);
+        }
+    }
+
+    /**
+     * 实时调用东方财富API补查已公布的实际净值（is_estimate=0）
+     *
+     * <p>当数据库缺少某交易日的实际净值数据时，通过东财批量API获取基金公司已公布的
+     * 真实涨幅，标记为 is_estimate=false（前端显示"实"），并可选写回数据库。</p>
+     *
+     * @param fundCodes     需要补查的基金代码列表
+     * @param dailyReturnMap 日涨幅输出结果
+     * @param isEstimateMap  是否估值输出结果
+     * @param dataDateMap    数据日期输出结果（可为null）
+     * @param minNavDate     可接受的最早实际净值日期（早于该日期的数据不采用）
+     * @param persistToDb    是否将结果写回数据库
+     */
+    private void backfillActualNavFromApi(List<String> fundCodes,
+                                           Map<String, BigDecimal> dailyReturnMap,
+                                           Map<String, Boolean> isEstimateMap,
+                                           Map<String, LocalDate> dataDateMap,
+                                           LocalDate minNavDate,
+                                           boolean persistToDb) {
+        if (fundCodes == null || fundCodes.isEmpty()) return;
+        try {
+            Map<String, Map<String, String>> batchData =
+                    dataSchedulerService.fetchBatchNavDataForCodes(fundCodes);
+            if (batchData == null || batchData.isEmpty()) return;
+
+            for (Map.Entry<String, Map<String, String>> entry : batchData.entrySet()) {
+                String code = entry.getKey();
+                Map<String, String> data = entry.getValue();
+                if (data == null) continue;
+                String navDateStr = data.get("navDate");
+                String dailyReturnStr = data.get("dailyReturn");
+                if (navDateStr == null || dailyReturnStr == null || dailyReturnStr.isEmpty()
+                        || dailyReturnStr.equals("-") || dailyReturnStr.equals("--")) continue;
+                LocalDate navDate;
+                try {
+                    navDate = LocalDate.parse(navDateStr);
+                } catch (Exception e) {
+                    continue;
+                }
+                // 只采用不早于最小日期（上一交易日/今日）的实际净值，过滤过期数据
+                if (navDate.isBefore(minNavDate)) continue;
+                if (dailyReturnMap.containsKey(code)) continue;
+                BigDecimal dailyReturn;
+                try {
+                    dailyReturn = new BigDecimal(dailyReturnStr);
+                } catch (NumberFormatException e) {
+                    continue;
+                }
+                dailyReturnMap.put(code, dailyReturn);
+                isEstimateMap.put(code, false);
+                if (dataDateMap != null) dataDateMap.put(code, navDate);
+
+                // 可选写回数据库，替换同日的估值记录为实际净值
+                if (persistToDb) {
+                    try {
+                        BigDecimal nav = null;
+                        BigDecimal cumNav = null;
+                        if (data.get("nav") != null && !data.get("nav").isEmpty()
+                                && !data.get("nav").equals("-")) {
+                            try {
+                                nav = new BigDecimal(data.get("nav"));
+                            } catch (NumberFormatException ignored) {}
+                        }
+                        if (data.get("cumNav") != null && !data.get("cumNav").isEmpty()
+                                && !data.get("cumNav").equals("-")) {
+                            try {
+                                cumNav = new BigDecimal(data.get("cumNav"));
+                            } catch (NumberFormatException ignored) {}
+                        }
+                        FundNavEntity existing = fundNavMapper.selectOne(
+                                new QueryWrapper<FundNavEntity>()
+                                        .eq("fund_code", code)
+                                        .eq("nav_date", navDate)
+                                        .last("LIMIT 1"));
+                        if (existing != null) {
+                            existing.setDailyReturn(dailyReturn);
+                            existing.setIsEstimate(0);
+                            if (nav != null) existing.setUnitNav(nav);
+                            if (cumNav != null) existing.setCumNav(cumNav);
+                            fundNavMapper.updateById(existing);
+                        } else {
+                            FundNavEntity entity = new FundNavEntity();
+                            entity.setFundCode(code);
+                            entity.setNavDate(navDate);
+                            entity.setDailyReturn(dailyReturn);
+                            entity.setIsEstimate(0);
+                            if (nav != null) entity.setUnitNav(nav);
+                            if (cumNav != null) entity.setCumNav(cumNav);
+                            fundNavMapper.insert(entity);
+                        }
+                    } catch (Exception e) {
+                        log.debug("回写实际净值失败 {} @ {}: {}", code, navDate, e.getMessage());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("实时补查实际净值失败: {}", e.getMessage());
         }
     }
 
@@ -1133,6 +1279,22 @@ public class FundDataService {
     }
 
     /**
+     * 轻量统计基金净值记录数量（用于判断数据充足性，避免全量加载净值列表）
+     *
+     * @param fundCode 基金代码
+     * @return 净值记录总数；null 表示查询异常
+     */
+    public Long countNav(String fundCode) {
+        try {
+            return fundNavMapper.selectCount(
+                    new QueryWrapper<FundNavEntity>().eq("fund_code", fundCode));
+        } catch (Exception e) {
+            log.warn("统计净值数量失败 {}: {}", fundCode, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
      * 判断美股是否开盘（用于QDII基金数据显示策略）
      *
      * <p>美股交易时间：美国东部时间 9:30-16:00（周一至周五）</p>
@@ -1434,7 +1596,7 @@ public class FundDataService {
         wrapper.eq("fund_code", fundCode)
                 .orderByDesc("report_date")
                 .orderByDesc("holding_ratio")
-                .last("LIMIT 20");
+                .last("LIMIT 10");
         List<FundHoldingEntity> holdings = fundHoldingMapper.selectList(wrapper);
 
         return holdings.stream()
@@ -1935,6 +2097,29 @@ public class FundDataService {
             );
         }
 
+        // 今日实际净值未入库（QDII 因港美股时差实际净值可能滞后数日）：
+        // 优先返回今日盘中估值（nav_date=今日, is_estimate=1），与排行榜口径保持一致，
+        // 避免排行榜显示今日估值 +3.72% 而详情页却返回前几日的实际净值 -0.06%，造成用户误以为排行有误
+        FundNavEntity todayEstimate = fundNavMapper.selectOne(
+                new QueryWrapper<FundNavEntity>()
+                        .eq("fund_code", fundCode)
+                        .eq("nav_date", today)
+                        .eq("is_estimate", 1)
+                        .isNotNull("daily_return")
+                        .last("LIMIT 1"));
+        if (todayEstimate != null && todayEstimate.getDailyReturn() != null) {
+            String navStr = getNavString(fundCode, todayEstimate);
+            return Map.of(
+                    "fundCode", fundCode,
+                    "name", info != null ? info.getFundName() : "",
+                    "nav", navStr,
+                    "dailyReturn", todayEstimate.getDailyReturn().toPlainString(),
+                    "updateTime", today.toString(),
+                    "isEstimate", "true",
+                    "dataDate", today.toString()
+            );
+        }
+
         // 检查最近3天是否有实际涨幅（包括港股、美股等所有基金）
         // 如果基金今天还没更新实际涨幅，但昨天或前天有，就显示最近的实际涨幅
         FundNavEntity recentActual = fundNavMapper.selectOne(
@@ -2110,9 +2295,34 @@ public class FundDataService {
         FundInfoEntity entity = fundInfoMapper.selectOne(
                 new QueryWrapper<FundInfoEntity>().eq("fund_code", fundCode));
         if (entity == null) {
+            entity = tryAutoEnrollFund(fundCode);
+        }
+        if (entity == null) {
             throw new ResourceNotFoundException("基金", fundCode);
         }
         return entity;
+    }
+
+    private FundInfoEntity tryAutoEnrollFund(String fundCode) {
+        for (FundDataSourcePort source : dataSources) {
+            if (!source.isAvailable()) continue;
+            try {
+                FundInfo fund = source.fetchFundByCode(fundCode);
+                if (fund == null || fund.fundName() == null) continue;
+
+                FundInfoEntity newEntity = converter.toEntity(fund);
+                newEntity.setId(null);
+                fundInfoMapper.insert(newEntity);
+                log.info("自动补录基金信息 {} - {}", fundCode, fund.fundName());
+
+                FundInfoEntity enrolled = fundInfoMapper.selectOne(
+                        new QueryWrapper<FundInfoEntity>().eq("fund_code", fundCode));
+                if (enrolled != null) return enrolled;
+            } catch (Exception e) {
+                log.warn("自动补录基金 {} 失败: {}", fundCode, e.getMessage());
+            }
+        }
+        return null;
     }
 
     /**

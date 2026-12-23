@@ -4,7 +4,7 @@
  * <p>提供离线缓存和资源预加载功能。</p>
  */
 
-const CACHE_NAME = 'fundview-v1'
+const CACHE_NAME = 'fundview-v3'
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -51,8 +51,8 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // 静态资源：缓存优先
-  if (isStaticAsset(url.pathname)) {
+  // 静态资源：缓存优先（但排除 /src/ 等无 hash 的开发模块路径，避免驻留旧代码）
+  if (isStaticAsset(url.pathname) && !url.pathname.startsWith('/src/')) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) {

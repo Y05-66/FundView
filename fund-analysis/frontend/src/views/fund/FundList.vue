@@ -23,9 +23,57 @@
                   <span class="stat-value">{{ totalFunds.toLocaleString() }}</span>
                 </span>
                 <span class="stat-divider"></span>
-                <span class="stat-item" v-if="marketTotalAmount">
-                  <span class="stat-label">今日实时成交额</span>
-                  <span class="stat-value amount-value">{{ marketTotalAmount }}</span>
+                <span class="stat-item amount-stat" v-if="marketTotalAmount">
+                  <div class="amount-block">
+                    <div class="amount-main">
+                      <span class="stat-label">今日实时成交额</span>
+                      <span class="stat-value amount-value">{{ marketTotalAmount }}</span>
+                    </div>
+                    <div class="amount-comparison" v-if="turnoverCompare">
+                      <span class="compare-line">
+                        <span class="compare-badge" :class="turnoverCompare.cls">
+                          {{ turnoverCompare.arrow }} {{ turnoverCompare.diffText }} ({{ turnoverCompare.pctText }})
+                        </span>
+                        <span class="compare-tag">{{ compareLabel }}</span>
+                      </span>
+                    </div>
+                    <div class="compare-progress" v-if="turnoverProgress">
+                      <i class="progress-track">
+                        <b
+                          class="progress-fill"
+                          :class="turnoverCompare ? turnoverCompare.cls : ''"
+                          :style="{ width: turnoverBarWidth }"
+                        ></b>
+                      </i>
+                      <span class="progress-note">占昨日全天 {{ turnoverProgress.pctText }}（昨日全天 {{ turnoverProgress.prevDayText }}）</span>
+                    </div>
+                    <div class="amount-summary" v-if="turnoverSummary">
+                      <div class="summary-item">
+                        <span class="summary-label">预测全天</span>
+                        <span class="summary-value">{{ turnoverSummary.forecastWan ? fmtWanAmountText(turnoverSummary.forecastWan) : '-' }}</span>
+                      </div>
+                      <div class="summary-item">
+                        <span class="summary-label">5日均额</span>
+                        <span class="summary-value">{{ turnoverSummary.avg5Wan ? fmtWanAmountText(turnoverSummary.avg5Wan) : '-' }}</span>
+                      </div>
+                      <div class="summary-item">
+                        <span class="summary-label">60日均额</span>
+                        <span class="summary-value">{{ turnoverSummary.avg60Wan ? fmtWanAmountText(turnoverSummary.avg60Wan) : '-' }}</span>
+                      </div>
+                    </div>
+                    <div class="compare-date" v-if="prevTurnoverDate">对比基准 {{ prevTurnoverDate }}</div>
+                    <div class="fund-flow-block" v-if="marketFundFlow">
+                      <div class="flow-header">
+                        <span class="flow-label">主力资金</span>
+                        <span class="flow-net" :class="fundFlowNetCls">{{ fundFlowNetText }}</span>
+                      </div>
+                      <div class="flow-detail">
+                        <span class="flow-item"><span class="flow-item-label">流入</span><span class="flow-item-val text-rise">{{ fundFlowInflowText }}</span></span>
+                        <span class="flow-item"><span class="flow-item-label">流出</span><span class="flow-item-val text-fall">{{ fundFlowOutflowText }}</span></span>
+                        <span class="flow-date" v-if="marketFundFlow.snapshotDate">{{ marketFundFlow.snapshotDate }}</span>
+                      </div>
+                    </div>
+                  </div>
                 </span>
               </div>
             </div>
@@ -133,14 +181,7 @@
             </div>
             <el-select v-model="filterType" placeholder="基金类型" clearable @change="handleSearch" size="default" class="type-select">
               <el-option label="全部类型" :value="null" />
-              <el-option label="股票型" :value="1" />
-              <el-option label="混合型" :value="2" />
-              <el-option label="债券型" :value="3" />
-              <el-option label="货币型" :value="4" />
-              <el-option label="另类投资" :value="5" />
-              <el-option label="FOF" :value="6" />
-              <el-option label="QDII" :value="7" />
-              <el-option label="美股基金" :value="8" />
+              <el-option v-for="cat in categories" :key="cat.code" :label="cat.name" :value="cat.code" />
             </el-select>
             <el-button type="primary" @click="handleSearch" size="default" class="search-btn">
               <el-icon><Search /></el-icon> 搜索
@@ -152,7 +193,7 @@
         <div class="card dark-card table-card">
           <div class="card-header">
             <div class="header-left">
-              <h3>{{ isHotMode && !searchKeyword && !filterType ? (isTradingHours() ? '实时涨幅排行' : '热门基金') : '基金列表' }}</h3>
+              <h3>{{ isHotMode && !searchKeyword && !filterType ? '涨幅排行' : '基金列表' }}</h3>
               <el-tag v-if="currentCategory" type="primary" size="small" closable @close="filterType = null; handleSearch()" class="filter-tag">
                 {{ currentCategory }}
               </el-tag>
@@ -214,12 +255,8 @@
                     <span :class="getDailyReturnClass(row.dailyReturn)" class="return-value">
                       {{ formatDailyReturn(row.dailyReturn) }}
                     </span>
-                    <!-- 估值标记：盘中显示"估" -->
-                    <span v-if="row.isEstimate" class="status-tag estimate">估</span>
                     <!-- 日期标记：美股基金因时差显示实际数据日期（如"6/16"） -->
-                    <span v-else-if="row.dataDate && row.dataDate !== today" class="status-tag date">{{ formatDate(row.dataDate) }}</span>
-                    <!-- 实际涨幅标记：今天更新的实际数据显示"实" -->
-                    <span v-else class="status-tag updated">实</span>
+                    <span v-if="row.dataDate && row.dataDate !== today" class="status-tag date">{{ formatDate(row.dataDate) }}</span>
                   </template>
                   <span v-else class="empty-value">-</span>
                 </div>
@@ -266,8 +303,8 @@
                 <div class="action-btns">
                   <el-button class="action-btn" @click="goDetail(row.fundCode)" size="small">详情</el-button>
                   <el-button class="action-btn" @click="goHealth(row.fundCode)" size="small">评分</el-button>
-                  <el-button class="action-btn watchlist-btn" @click="quickAddToWatchlist(row)" size="small" aria-label="添加到自选">
-                    <el-icon><Star /></el-icon>
+                  <el-button class="action-btn watchlist-btn" :class="{ 'is-active': isWatchlisted(row.fundCode) }" @click="quickAddToWatchlist(row)" size="small" :aria-label="isWatchlisted(row.fundCode) ? '从自选移除' : '添加到自选'">
+                    <el-icon><StarFilled v-if="isWatchlisted(row.fundCode)" /><Star v-else /></el-icon>
                   </el-button>
                 </div>
               </template>
@@ -301,7 +338,6 @@
             <div class="market-header-left">
               <span class="market-title">大盘指数</span>
               <span class="market-dot"></span>
-              <span class="market-live">实时</span>
             </div>
           </div>
           <div v-if="marketIndices.length > 0" class="index-list">
@@ -377,11 +413,13 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { getFundList, getNewFunds, getHotFunds, getMarketIndices, getMarketIndexTrend, getMarketIndexMinute, getSuggestions } from '@/api/fund'
+import { getFundList, getNewFunds, getHotFunds, getMarketIndices, getMarketIndexTrend, getMarketIndexMinute, getSuggestions, getWatchlist, addToWatchlist, removeFromWatchlist, getPreviousDayAmount, getPreviousDaySameTimeAmount, getTurnoverSummary } from '@/api/fund'
 import api from '@/api'
+import { invalidateCacheByPrefix } from '@/utils/cache'
+import { loadFundTypes, getFundTypeName } from '@/utils/fundTypes'
 import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
-import { Clock } from '@element-plus/icons-vue'
+import { Clock, Search, Loading, Star, StarFilled } from '@element-plus/icons-vue'
 import dataUpdateWs from '@/utils/websocket'
 import SkeletonLoader from '@/components/SkeletonLoader.vue'
 
@@ -393,6 +431,24 @@ const searchKeyword = ref('')
 const filterType = ref(null)
 const pagination = ref({ page: 1, size: 10, total: 0 })
 const sortParams = ref({ sortBy: 'daily_return', sortOrder: 'desc' })
+
+// 自选状态：已自选基金代码集合（用于热门基金表格最后一列显示勾选状态）
+const watchlistCodes = ref(new Set())
+// 已自选：返回该基金是否已在自选列表中
+function isWatchlisted(code) {
+  return watchlistCodes.value.has(code)
+}
+// 加载当前用户的自选列表，标记表格中已自选的基金
+async function loadWatchlistCodes() {
+  const token = localStorage.getItem('token')
+  if (!token) return
+  try {
+    const list = await getWatchlist()
+    watchlistCodes.value = new Set((list || []).map(f => f.fundCode).filter(Boolean))
+  } catch (e) {
+    console.error('[FundList] 加载自选列表失败', e)
+  }
+}
 
 // 搜索历史
 const SEARCH_HISTORY_KEY = 'fund_search_history'
@@ -476,15 +532,6 @@ function handleSuggestionInput(val) {
   }, 300)
 }
 
-// 判断当前是否在交易时段（工作日 9:25-19:00）
-function isTradingHours() {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Shanghai' }))
-  const day = now.getDay()
-  if (day === 0 || day === 6) return false
-  const timeNum = now.getHours() * 100 + now.getMinutes()
-  return timeNum >= 925 && timeNum <= 1900
-}
-
 async function fetchNewFunds() {
   try {
     const res = await getNewFunds({ days: 5, page: 1, size: 10 })
@@ -503,6 +550,21 @@ const marketIndices = ref([])
 let marketRefreshTimer = null
 let fundListDebounceTimer = null
 
+// 昨日成交额对比数据（同花顺风格）
+// prevSameTimeWan：上一交易日对比基准累计成交额（万元，盘中=同时刻，收盘=全天）
+// prevDayYuan：上一交易日全天总成交额（元）
+// prevTurnoverDate：上一交易日日期
+// compareType：对比口径，same-time=盘中较昨同时刻，full-day=收盘较昨收盘
+const prevSameTimeWan = ref(null)
+const prevDayYuan = ref(null)
+const prevTurnoverDate = ref('')
+const compareType = ref('same-time')
+const compareLabel = computed(() => (compareType.value === 'full-day' ? '较昨收盘' : '较昨同时刻'))
+// 同花顺风格成交额汇总：预测全天 / 5日均额 / 60日均额（后端返回单位均为万元）
+const turnoverSummary = ref(null)
+// 沪深两市主力资金流向汇总（后端返回单位均为万元）
+const marketFundFlow = ref(null)
+
 // 指数详情弹窗
 const indexDialogVisible = ref(false)
 const indexDialogTitle = ref('')
@@ -511,29 +573,24 @@ const indexChartRef = ref(null)
 let indexChart = null
 let pendingChartOption = null
 
-const categories = [
-  { code: 1, name: '股票型' },
-  { code: 2, name: '混合型' },
-  { code: 3, name: '债券型' },
-  { code: 4, name: '货币型' },
-  { code: 5, name: '另类投资' },
-  { code: 6, name: 'FOF' },
-  { code: 7, name: 'QDII' },
-  { code: 8, name: '美股基金' }
-]
+const categories = ref([])
 
 const currentCategory = computed(() => {
   if (!filterType.value) return null
-  const cat = categories.find(c => c.code === filterType.value)
+  const cat = categories.value.find(c => c.code === filterType.value)
   return cat ? cat.name : null
 })
 
 // A股实时成交额原始值（万元）
+// 后端对海外指数（美股/港股）amount 已置 "-"，并按外部配置（index-code.cn-amount-secids）
+// 为 A股成交额统计指数（上证+深证）打上 cnAmount=true 标记，
+// 前端按标记过滤，避免依赖数组顺序或写死 secid 导致误汇总到海外指数异常金额
 const marketTotalRaw = computed(() => {
   if (!marketIndices.value.length) return 0
   let total = 0
-  for (let i = 0; i < Math.min(2, marketIndices.value.length); i++) {
-    const amt = Number(marketIndices.value[i].amount)
+  for (const idx of marketIndices.value) {
+    if (idx.cnAmount !== 'true') continue
+    const amt = Number(idx.amount)
     if (!isNaN(amt) && amt > 0) total += amt
   }
   return total
@@ -557,8 +614,7 @@ const tableHeight = computed(() => {
 
 
 function getCategoryCount(code) {
-  const typeMap = { 1: '股票型', 2: '混合型', 3: '债券型', 4: '货币型', 5: '另类投资', 6: 'FOF', 7: 'QDII', 8: '美股基金' }
-  return categoryStats.value[typeMap[code]] || 0
+  return categoryStats.value[getFundTypeName(code)] || 0
 }
 
 function formatDailyReturn(val) {
@@ -592,17 +648,42 @@ function getColorClass(val) {
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
 }
 
-// 快速添加到自选
+// 快速添加/移除自选（切换）
 async function quickAddToWatchlist(row) {
+  // 游客模式：自选属于个人化功能，需登录后使用
+  const token = localStorage.getItem('token')
+  if (!token) {
+    ElMessage.info('请先登录后添加到自选')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
   try {
-    const { addToWatchlist } = await import('@/api/fund')
-    await addToWatchlist(row.fundCode, 10000) // 默认1万
-    ElMessage.success(`已添加 ${row.fundName} 到自选`)
+    if (isWatchlisted(row.fundCode)) {
+      await removeFromWatchlist(row.fundCode)
+      const next = new Set(watchlistCodes.value)
+      next.delete(row.fundCode)
+      watchlistCodes.value = next
+      invalidateCacheByPrefix('/users/watchlist')
+      ElMessage.success(`已从自选移除 ${row.fundName}`)
+    } else {
+      await addToWatchlist(row.fundCode, 10000) // 默认1万
+      watchlistCodes.value = new Set([...watchlistCodes.value, row.fundCode])
+      invalidateCacheByPrefix('/users/watchlist')
+      ElMessage.success(`已添加 ${row.fundName} 到自选`)
+    }
   } catch (e) {
     if (e.response?.data?.message?.includes('已存在')) {
+      // 服务端已存在，说明该基金其实已在自选中，同步本地状态
+      watchlistCodes.value = new Set([...watchlistCodes.value, row.fundCode])
       ElMessage.info('该基金已在自选中')
+    } else if (e.response?.data?.message?.includes('不存在')) {
+      // 服务端已移除，同步本地状态
+      const next = new Set(watchlistCodes.value)
+      next.delete(row.fundCode)
+      watchlistCodes.value = next
+      ElMessage.info('该基金已不在自选中')
     } else {
-      ElMessage.error('添加失败')
+      ElMessage.error('操作失败，请稍后重试')
     }
   }
 }
@@ -622,28 +703,8 @@ async function fetchCategoryStats() {
 }
 
 async function fetchFunds() {
-  // 无搜索/筛选时：交易时段显示按涨幅排序的列表，非交易时段显示热门基金
+  // 无搜索/筛选时：统一按当日涨幅排行展示（后端自动切换估值/实际净值口径与基准日期）
   if (isHotMode.value && !searchKeyword.value && !filterType.value) {
-    if (isTradingHours()) {
-      // 交易时段：显示按今日涨幅排序的基金列表
-      loading.value = true
-      try {
-        const params = {
-          page: pagination.value.page,
-          size: pagination.value.size,
-          sortBy: 'daily_return',
-          sortOrder: 'desc'
-        }
-        const res = await getFundList(params)
-        fundList.value = res.records || []
-        pagination.value.total = res.total || 0
-      } catch (e) {
-        console.error(e)
-        ElMessage.error('加载基金列表失败，请稍后重试')
-      }
-      finally { loading.value = false }
-      return
-    }
     return fetchHotFundsList()
   }
   loading.value = true
@@ -844,6 +905,155 @@ async function fetchMarketIndices() {
   }
 }
 
+/*
+ * 拉取上一交易日成交额对比数据（同花顺风格）
+ * - prev-same-time：上一交易日对比基准累计成交额（万元；盘中=同时刻，收盘/非交易时段=全天），
+ *                  compareType 字段标识当前口径
+ * - prev-amount：上一交易日全天总成交额（元）
+ * - turnover-summary：预测全天 / 5日均额 / 60日均额（万元）
+ * 三者后端均有 Redis 缓存（交易时段 30 秒），前端可放心每 5 秒刷新
+ */
+let turnoverFetching = false
+async function fetchTurnoverCompare() {
+  if (turnoverFetching) return
+  turnoverFetching = true
+  try {
+    const [sameTime, prevDay, summary] = await Promise.all([
+      getPreviousDaySameTimeAmount(), getPreviousDayAmount(), getTurnoverSummary()
+    ])
+    if (sameTime && sameTime.prevSameTimeTotal != null) {
+      prevSameTimeWan.value = Number(sameTime.prevSameTimeTotal)
+    }
+    if (sameTime && sameTime.compareType) {
+      compareType.value = sameTime.compareType
+    }
+    if (prevDay && prevDay.prevTotal != null) {
+      prevDayYuan.value = Number(prevDay.prevTotal)
+    }
+    if (summary && (summary.forecastTotalWan != null || summary.avg5Wan != null || summary.avg60Wan != null)) {
+      const s = {
+        forecastWan: Number(summary.forecastTotalWan) || 0,
+        avg5Wan: Number(summary.avg5Wan) || 0,
+        avg60Wan: Number(summary.avg60Wan) || 0
+      }
+      turnoverSummary.value = s.forecastWan > 0 || s.avg5Wan > 0 || s.avg60Wan > 0 ? s : null
+    }
+    const date = (sameTime && sameTime.prevDate) || (prevDay && prevDay.prevDate)
+    if (date) prevTurnoverDate.value = date
+  } catch (e) {
+    console.error('Failed to fetch turnover compare:', e)
+  } finally {
+    turnoverFetching = false
+  }
+}
+
+/* 万元 → 中文金额文本（用于差值，如 +320亿） */
+function fmtWanDiffText(wan) {
+  const yi = wan / 10000
+  const isUp = wan >= 0
+  const sign = isUp ? '+' : '-'
+  const abs = Math.abs(yi)
+  if (abs >= 10000) return sign + (abs / 10000).toFixed(2) + '万亿'
+  if (abs >= 1) return sign + abs.toFixed(0) + '亿'
+  return sign + Math.abs(wan).toFixed(0) + '万'
+}
+
+/* 万元 → 中文金额文本（用于昨日全天，如 1.25万亿） */
+function fmtWanAmountText(wan) {
+  const yi = wan / 10000
+  if (yi >= 10000) return (yi / 10000).toFixed(2) + '万亿'
+  if (yi >= 1) return yi.toFixed(0) + '亿'
+  return wan.toFixed(0) + '万'
+}
+
+/* 拉取沪深两市主力资金流向汇总（净流入/流入/流出，单位：万元） */
+let fundFlowFetching = false
+let fundFlowCache = null
+async function fetchFundFlow() {
+  if (fundFlowFetching) return
+  fundFlowFetching = true
+  try {
+    const res = await api.get('/market/indices/fund-flow')
+    const d = res.data
+    if (d && (d.totalInflowWan !== undefined || d.totalOutflowWan !== undefined)) {
+      fundFlowCache = d
+      marketFundFlow.value = d
+    }
+  } catch (e) {
+    console.error('Failed to fetch market fund flow:', e)
+    if (fundFlowCache) marketFundFlow.value = fundFlowCache
+  } finally {
+    fundFlowFetching = false
+  }
+}
+
+// 主力净流入显示文本（正=净流入红色，负=净流出绿色）
+const fundFlowNetText = computed(() => {
+  if (!marketFundFlow.value) return ''
+  const net = marketFundFlow.value.totalNetInflowWan
+  return fmtSignedFundText(Number(net) || 0)
+})
+const fundFlowNetCls = computed(() => {
+  if (!marketFundFlow.value) return ''
+  return (Number(marketFundFlow.value.totalNetInflowWan) || 0) >= 0 ? 'text-rise' : 'text-fall'
+})
+// 流入 / 流出显示文本（不带符号）
+const fundFlowInflowText = computed(() => {
+  if (!marketFundFlow.value) return ''
+  return fmtWanAmountText(Number(marketFundFlow.value.totalInflowWan) || 0)
+})
+const fundFlowOutflowText = computed(() => {
+  if (!marketFundFlow.value) return ''
+  return fmtWanAmountText(Number(marketFundFlow.value.totalOutflowWan) || 0)
+})
+
+/* 资金净额 → 带符号中文文本，如 +189.6亿 / -28.3亿 */
+function fmtSignedFundText(wan) {
+  const yi = wan / 10000
+  const sign = yi >= 0 ? '+' : '-'
+  const abs = Math.abs(yi)
+  if (abs >= 10000) return sign + (abs / 10000).toFixed(2) + '万亿'
+  if (abs >= 1) return sign + abs.toFixed(1) + '亿'
+  return sign + Math.abs(wan).toFixed(0) + '万'
+}
+
+/* 同花顺风格：今日 vs 昨日同时刻对比（涨跌额/涨跌幅） */
+const turnoverCompare = computed(() => {
+  const today = marketTotalRaw.value
+  const prev = prevSameTimeWan.value
+  if (today <= 0 || prev == null || prev <= 0) return null
+  const diff = today - prev
+  const isUp = diff >= 0
+  const pct = (diff / prev) * 100
+  return {
+    isUp,
+    cls: isUp ? 'text-rise' : 'text-fall',
+    arrow: isUp ? '▲' : '▼',
+    diffText: fmtWanDiffText(diff),
+    pctText: (diff >= 0 ? '+' : '') + pct.toFixed(2) + '%'
+  }
+})
+
+/* 今日成交额占昨日全天的进度（用于展示"放量/缩量"强度） */
+const turnoverProgress = computed(() => {
+  const today = marketTotalRaw.value
+  if (today <= 0 || !prevDayYuan.value || prevDayYuan.value <= 0) return null
+  const prevDayWan = prevDayYuan.value / 10000
+  const pct = (today / prevDayWan) * 100
+  return {
+    pct,
+    pctText: pct.toFixed(1) + '%',
+    prevDayText: fmtWanAmountText(prevDayWan)
+  }
+})
+
+/* 进度条宽度，最小 2% 保证可见，最大 100% */
+const turnoverBarWidth = computed(() => {
+  const p = turnoverProgress.value
+  if (!p) return '0%'
+  return Math.min(100, Math.max(2, p.pct)).toFixed(1) + '%'
+})
+
 function fmtVol(val) {
   if (!val) return '-'
   const n = parseFloat(val)
@@ -977,8 +1187,8 @@ function renderIndexChart(times, prices, openPrice, lowPrice, highPrice) {
       axisLabel: { color: '#8b8b9e', fontSize: 10, formatter: v => v.toFixed(2) }
     },
     series: [
-      { type: 'line', data: s.rise, symbol: 'none', lineStyle: { width: 1.5, color: '#f5222d' } },
-      { type: 'line', data: s.fall, symbol: 'none', lineStyle: { width: 1.5, color: '#52c41a' } }
+      { type: 'line', data: s.rise, symbol: 'none', lineStyle: { width: 1.5, color: '#f5484d' } },
+      { type: 'line', data: s.fall, symbol: 'none', lineStyle: { width: 1.5, color: '#00c978' } }
     ]
   }
 }
@@ -1010,6 +1220,11 @@ let unsubscribeMarketIndex = null
 
 onMounted(() => {
   fetchCategoryStats()
+  loadFundTypes().then(list => {
+    categories.value = list.map(item => ({ code: item.code, name: item.name }))
+  })
+  // 加载当前用户的自选列表，用于热门基金表格最后一列显示已自选状态
+  loadWatchlistCodes()
 
   // 检查是否有搜索关键词从其他页面传递过来
   const keywordFromQuery = route.query.keyword
@@ -1022,12 +1237,16 @@ onMounted(() => {
 
   fetchNewFunds()
   fetchMarketIndices()
+  fetchTurnoverCompare()
+  fetchFundFlow()
   // 大盘指数：WebSocket 实时推送为主，轮询为备用（WebSocket 断开时才启用）
   marketRefreshTimer = setInterval(() => {
     if (document.visibilityState === 'visible' && !dataUpdateWs.getStatus().isConnected) {
       fetchMarketIndices()
+      fetchTurnoverCompare()
+      fetchFundFlow()
     }
-  }, 30000)
+  }, 10000)
   // 预加载热门基金，点击搜索框时立即显示
   preloadHotFunds()
 
@@ -1045,6 +1264,8 @@ onMounted(() => {
   unsubscribeMarketIndex = dataUpdateWs.on('market_index', (data) => {
     console.log('[FundList] 收到市场指数更新通知', data)
     fetchMarketIndices()
+    fetchTurnoverCompare()
+    fetchFundFlow()
   })
 })
 
@@ -1068,8 +1289,8 @@ onUnmounted(() => {
 <style scoped>
 /* 东方财富/同花顺专业金融风格 */
 .fund-list-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --text-primary: #e8e8f0;
   --text-secondary: #8b8b9e;
   --border-color: rgba(255, 255, 255, 0.06);
@@ -1133,6 +1354,188 @@ onUnmounted(() => {
 
 .amount-value {
   color: var(--warning-color);
+}
+
+/* 同花顺风格成交额对比 */
+.amount-stat {
+  flex-direction: column;
+  align-items: flex-start;
+  border-left: 2px solid var(--warning-color);
+  padding-left: 12px;
+  min-width: 320px;
+}
+
+.amount-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.amount-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.amount-main .amount-value {
+  font-size: 20px;
+}
+
+.amount-comparison {
+  display: flex;
+  align-items: center;
+}
+
+.compare-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.compare-badge {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.compare-badge.text-rise {
+  color: var(--rise-color);
+  background: rgba(var(--up-rgb, 245,72,77), 0.12);
+}
+
+.compare-badge.text-fall {
+  color: var(--fall-color);
+  background: rgba(var(--down-rgb, 0,201,120), 0.12);
+}
+
+.compare-tag {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.compare-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress-track {
+  display: inline-block;
+  width: 120px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.6s ease;
+}
+
+.progress-fill.text-rise {
+  background: var(--rise-color);
+}
+
+.progress-fill.text-fall {
+  background: var(--fall-color);
+}
+
+.progress-note {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.compare-date {
+  font-size: 11px;
+  color: rgba(139, 139, 158, 0.7);
+}
+
+/* 两市主力资金流向 */
+.fund-flow-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 3px;
+  padding-left: 10px;
+  border-left: 2px solid rgba(255, 255, 255, 0.12);
+}
+
+.flow-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.flow-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.flow-net {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.flow-detail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.flow-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.flow-item-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.flow-item-val {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.flow-date {
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.85;
+}
+
+/* 同花顺风格成交额汇总行：预测全天 / 5日均额 / 60日均额 */
+.amount-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.summary-item {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.summary-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.summary-value {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .category-grid {
@@ -1481,9 +1884,9 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 .type-5 { background: rgba(168, 85, 247, 0.1); color: #a855f7; }
 .type-6 { background: rgba(236, 72, 153, 0.1); color: #ec4899; }
@@ -1550,8 +1953,8 @@ onUnmounted(() => {
 }
 
 .status-tag.updated {
-  background: rgba(82, 196, 26, 0.15);
-  color: #52c41a;
+  background: rgba(var(--down-rgb, 0,201,120), 0.15);
+  color: var(--down-color, #00c978);
 }
 
 .status-tag.date {
@@ -1648,6 +2051,18 @@ onUnmounted(() => {
   border-color: rgba(250, 173, 20, 0.5) !important;
 }
 
+/* 已自选状态：实心金色显示 */
+.watchlist-btn.is-active {
+  background: #faad14 !important;
+  border-color: #faad14 !important;
+  color: #fff !important;
+}
+
+.watchlist-btn.is-active:hover {
+  background: #fa9403 !important;
+  border-color: #fa9403 !important;
+}
+
 /* Pagination */
 .pagination-wrapper {
   padding: 12px 16px;
@@ -1708,7 +2123,7 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #f5222d;
+  background: var(--up-color, #f5484d);
   animation: pulse-dot 2s ease-in-out infinite;
 }
 
@@ -1719,7 +2134,7 @@ onUnmounted(() => {
 
 .market-live {
   font-size: 11px;
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
   font-weight: 600;
   letter-spacing: 0.5px;
 }
@@ -1746,11 +2161,11 @@ onUnmounted(() => {
   }
 
   &.row-rise {
-    border-left: 2px solid rgba(245, 34, 45, 0.4);
+    border-left: 2px solid rgba(var(--up-rgb, 245,72,77), 0.4);
   }
 
   &.row-fall {
-    border-left: 2px solid rgba(82, 196, 26, 0.4);
+    border-left: 2px solid rgba(var(--down-rgb, 0,201,120), 0.4);
   }
 }
 
@@ -1774,8 +2189,8 @@ onUnmounted(() => {
   font-family: 'SF Mono', 'Fira Code', monospace;
 
   &.rank-top {
-    background: rgba(245, 34, 45, 0.15);
-    color: #f5222d;
+    background: rgba(var(--up-rgb, 245,72,77), 0.15);
+    color: var(--up-color, #f5484d);
   }
 }
 
@@ -1820,17 +2235,17 @@ onUnmounted(() => {
 }
 
 .text-rise {
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
 }
 .text-fall {
-  color: #52c41a;
+  color: var(--down-color, #00c978);
 }
 
 .index-row.row-rise .index-change {
-  background: rgba(245, 34, 45, 0.08);
+  background: rgba(var(--up-rgb, 245,72,77), 0.08);
 }
 .index-row.row-fall .index-change {
-  background: rgba(82, 196, 26, 0.08);
+  background: rgba(var(--down-rgb, 0,201,120), 0.08);
 }
 
 .market-loading {
@@ -1927,8 +2342,8 @@ onUnmounted(() => {
   height: 360px;
 }
 
-.text-rise { color: #f5222d; }
-.text-fall { color: #52c41a; }
+.text-rise { color: var(--up-color, #f5484d); }
+.text-fall { color: var(--down-color, #00c978); }
 </style>
 
 <style>

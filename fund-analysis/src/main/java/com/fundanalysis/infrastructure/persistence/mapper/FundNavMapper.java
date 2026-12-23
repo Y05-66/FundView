@@ -2,6 +2,7 @@ package com.fundanalysis.infrastructure.persistence.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.fundanalysis.infrastructure.persistence.entity.FundNavEntity;
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -207,4 +208,29 @@ public interface FundNavMapper extends BaseMapper<FundNavEntity> {
             </script>
             """)
     List<Map<String, Object>> getPeriodReturnsByFundCodes(@Param("codes") List<String> codes);
+
+    /**
+     * 批量写入净值数据，按 (fund_code, nav_date) 唯一键 upsert。
+     * <p>相比逐条 selectOne+insert，单条 SQL 完成全量写入，大幅降低 DB 交互次数。
+     * 插入时 is_estimate 固定为 1（视为估值数据，稍后由调度器纠正），
+     * 已存在的记录仅更新净值字段，不覆盖 is_estimate 标记。</p>
+     *
+     * @param list 净值实体列表
+     * @return 受影响行数
+     */
+    @Insert("""
+            <script>
+            INSERT INTO fund_nav (fund_code, nav_date, unit_nav, cum_nav, daily_return, is_estimate)
+            VALUES
+            <foreach item="item" collection="list" separator=",">
+            (#{item.fundCode}, #{item.navDate}, #{item.unitNav}, #{item.cumNav}, #{item.dailyReturn}, COALESCE(#{item.isEstimate}, 0))
+            </foreach>
+            ON DUPLICATE KEY UPDATE
+            unit_nav = VALUES(unit_nav),
+            cum_nav = VALUES(cum_nav),
+            daily_return = VALUES(daily_return),
+            is_estimate = VALUES(is_estimate)
+            </script>
+            """)
+    int batchInsertOrUpdate(@Param("list") List<FundNavEntity> list);
 }

@@ -14,8 +14,6 @@
       <div class="card-header">
         <div class="header-left">
           <span class="page-title">大盘指数</span>
-          <span class="live-dot"></span>
-          <span class="live-text">实时行情</span>
         </div>
         <el-button :icon="Refresh" size="small" circle @click="fetchIndices" :loading="refreshing" class="refresh-btn" />
       </div>
@@ -181,11 +179,11 @@ async function renderChart(index) {
         data: values,
         smooth: true,
         symbol: 'none',
-        lineStyle: { color: isUp ? '#f5222d' : '#52c41a', width: 2 },
+        lineStyle: { color: isUp ? '#f5484d' : '#00c978', width: 2 },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: isUp ? 'rgba(245,34,45,0.2)' : 'rgba(82,196,26,0.2)' },
-            { offset: 1, color: isUp ? 'rgba(245,34,45,0.01)' : 'rgba(82,196,26,0.01)' }
+            { offset: 0, color: isUp ? 'rgba(245,72,77,0.2)' : 'rgba(0,201,120,0.2)' },
+            { offset: 1, color: isUp ? 'rgba(245,72,77,0.01)' : 'rgba(0,201,120,0.01)' }
           ])
         }
       }]
@@ -228,27 +226,28 @@ onUnmounted(() => {
 }
 
 .live-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #f5222d;
+  background: var(--up-color, #f5484d);
+  box-shadow: 0 0 6px var(--up-color, #f5484d);
   animation: pulse 2s ease-in-out infinite;
 }
 
 @keyframes pulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+  50% { opacity: 0.35; }
 }
 
 .live-text {
   font-size: 12px;
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
   font-weight: 600;
 }
 
 .refresh-btn {
-  background: rgba(255,255,255,0.04) !important;
-  border: 1px solid rgba(255,255,255,0.08) !important;
+  background: rgba(var(--ink-rgb), 0.04) !important;
+  border: 1px solid rgba(var(--ink-rgb), 0.08) !important;
   color: var(--text-secondary, #8b8b9e) !important;
 
   &:hover {
@@ -266,19 +265,30 @@ onUnmounted(() => {
 }
 
 .index-card {
-  background: rgba(255,255,255,0.02);
-  border: 1px solid rgba(255,255,255,0.06);
-  border-radius: 10px;
+  background: linear-gradient(170deg, var(--bg-surface-hover, rgba(26,26,26,0.8)) 0%, rgba(var(--ink-rgb), 0.02) 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.07);
+  border-radius: var(--radius-md, 12px);
   padding: 16px;
-  transition: all 0.2s ease;
+  transition: all 0.25s ease;
   position: relative;
   overflow: hidden;
   cursor: pointer;
 
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 15%;
+    right: 15%;
+    height: 1px;
+    background: var(--card-glow-line);
+  }
+
   &:hover {
-    background: rgba(255,255,255,0.04);
-    border-color: rgba(255,255,255,0.1);
+    background: rgba(var(--ink-rgb), 0.04);
+    border-color: rgba(var(--ink-rgb), 0.12);
     transform: translateY(-2px);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.35);
   }
 
   .card-bar {
@@ -288,8 +298,8 @@ onUnmounted(() => {
     right: 0;
     height: 3px;
 
-    &.bar-rise { background: linear-gradient(90deg, transparent, #f5222d); }
-    &.bar-fall { background: linear-gradient(90deg, transparent, #52c41a); }
+    &.bar-rise { background: linear-gradient(90deg, transparent, var(--up-color, #f5484d)); }
+    &.bar-fall { background: linear-gradient(90deg, transparent, var(--down-color, #00c978)); }
   }
 }
 
@@ -309,7 +319,7 @@ onUnmounted(() => {
 .detail-price {
   font-size: 32px;
   font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
 }
 
 .detail-change {
@@ -317,7 +327,7 @@ onUnmounted(() => {
   gap: 12px;
   font-size: 16px;
   font-weight: 600;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
 }
 
 .detail-chart {
@@ -333,7 +343,7 @@ onUnmounted(() => {
 
 .index-name {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--text-primary, #e8e8f0);
 }
 
@@ -341,23 +351,23 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   padding: 2px 6px;
-  border-radius: 3px;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  border-radius: 4px;
+  font-family: var(--font-num);
 
   &.badge-rise {
-    background: rgba(245,34,45,0.12);
-    color: #f5222d;
+    background: color-mix(in srgb, var(--up-color, #f5484d) 14%, transparent);
+    color: var(--up-color, #f5484d);
   }
   &.badge-fall {
-    background: rgba(82,196,26,0.12);
-    color: #52c41a;
+    background: color-mix(in srgb, var(--down-color, #00c978) 14%, transparent);
+    color: var(--down-color, #00c978);
   }
 }
 
 .index-price {
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
   margin-bottom: 10px;
   letter-spacing: -0.02em;
 }
@@ -376,11 +386,11 @@ onUnmounted(() => {
 .index-amt {
   font-size: 12px;
   font-weight: 600;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
 }
 
-.text-rise { color: #f5222d; }
-.text-fall { color: #52c41a; }
+.text-rise { color: var(--up-color); }
+.text-fall { color: var(--down-color); }
 
 /* Responsive */
 @media (max-width: 1200px) {

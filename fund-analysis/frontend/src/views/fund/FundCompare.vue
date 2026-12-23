@@ -117,6 +117,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getFundDetail, getPerformance, getRiskMetrics, getFundNav } from '@/api/fund'
 import echarts from '@/utils/echarts'
 import { ArrowLeft } from '@element-plus/icons-vue'
+import { getFundTypeName as sharedGetFundTypeName, loadFundTypes } from '@/utils/fundTypes'
 
 const route = useRoute()
 const router = useRouter()
@@ -140,7 +141,7 @@ const periods = [
   { value: '1y', label: '近1年' }
 ]
 
-const COLORS = ['#4f8eff', '#f5222d', '#52c41a', '#faad14', '#a855f7', '#ec4899', '#14b8a6']
+const COLORS = ['#4f8eff', '#f5484d', '#00c978', '#faad14', '#a855f7', '#ec4899', '#14b8a6']
 
 let codes = route.query.codes?.split(',') || []
 
@@ -180,8 +181,7 @@ async function fetchCompareData() {
 }
 
 function getFundTypeName(type) {
-  const map = { 1: '股票型', 2: '混合型', 3: '债券型', 4: '货币型', 5: '另类投资', 6: 'FOF', 7: 'QDII', 8: '美股基金' }
-  return map[type] || '-'
+  return sharedGetFundTypeName(type) || '-'
 }
 
 function renderCharts() {
@@ -371,6 +371,7 @@ const handleResize = () => {
 }
 
 onMounted(() => {
+  loadFundTypes()
   fetchCompareData()
   window.addEventListener('resize', handleResize)
 })
@@ -441,9 +442,9 @@ onUnmounted(() => {
   border-radius: 4px;
 }
 
-.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 .type-7 { background: rgba(20, 184, 166, 0.1); color: #14b8a6; }
 </style>

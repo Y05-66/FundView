@@ -357,7 +357,7 @@ function renderSectorChart() {
       data: sectors.map(s => Number(s.totalContribution || 0).toFixed(2)).reverse(),
       itemStyle: {
         color: function (params) {
-          return Number(params.value) >= 0 ? '#f5222d' : '#52c41a'
+          return Number(params.value) >= 0 ? '#f5484d' : '#00c978'
         },
         borderRadius: [0, 4, 4, 0]
       },
@@ -598,11 +598,11 @@ onUnmounted(() => {
 }
 
 .text-rise {
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
 }
 
 .text-fall {
-  color: #52c41a;
+  color: var(--down-color, #00c978);
 }
 
 /* Responsive */

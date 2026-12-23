@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">基金分析</string>
+    <string name="title_activity_main">基金分析</string>
+    <string name="package_name">com.fundanalysis.app</string>
+    <string name="custom_url_scheme">com.fundanalysis.app</string>
+</resources>

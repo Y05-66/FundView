@@ -29,18 +29,21 @@ import { useRoute, useRouter } from 'vue-router'
 const route = useRoute()
 const router = useRouter()
 
+// 计算面包屑路径：父级路由（来自 meta.parent）+ 当前路由
 const breadcrumbs = computed(() => {
   const crumbs = []
   const currentRoute = route
 
   // 如果有 parent meta，构建父级面包屑
   if (currentRoute.meta?.parent) {
+    // 按路由名查找父级路由定义
     const parentRoute = router.getRoutes().find(r => r.name === currentRoute.meta.parent)
     if (parentRoute) {
       // 从当前路由参数中提取父级路由需要的参数
       const parentPath = parentRoute.path.replace(/:(\w+)/g, (_, param) => {
         return currentRoute.params[param] || `:${param}`
       })
+      // 父级为可点击链接，可跳回父页面
       crumbs.push({
         name: parentRoute.name,
         title: parentRoute.meta?.title || parentRoute.name,
@@ -49,7 +52,7 @@ const breadcrumbs = computed(() => {
     }
   }
 
-  // 当前页面
+  // 当前页面：无链接，仅展示文字
   crumbs.push({
     name: currentRoute.name,
     title: currentRoute.meta?.title || currentRoute.name,

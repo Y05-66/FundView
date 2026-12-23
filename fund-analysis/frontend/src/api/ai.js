@@ -43,6 +43,16 @@ export function resetModels() {
 }
 
 /**
+ * 获取 AI 选基结果（AI 结合当前行情与热点板块分析未来上涨潜力大的基金）
+ *
+ * @param {boolean} refresh - 是否强制刷新（跳过缓存重新调用 AI）
+ * @returns {Promise<Object>} 包含 summary、updatedAt、picks 的结果
+ */
+export function getAiFundPicks(refresh = false) {
+  return api.get('/ai/fund-picks', { params: { refresh: refresh === true } })
+}
+
+/**
  * SSE 流式聊天
  * 返回 EventSource 实例，调用方负责关闭
  *

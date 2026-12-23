@@ -124,7 +124,19 @@ Page({
     wx.navigateTo({ url: '/pages/login/login' })
   },
 
+  /**
+   * 游客模式：个人化功能需登录，未登录时提示并跳转登录页
+   * @returns {boolean} 是否已登录
+   */
+  requireLogin() {
+    if (wx.getStorageSync('token')) return true
+    wx.showToast({ title: '请先登录后使用', icon: 'none' })
+    wx.navigateTo({ url: '/pages/login/login' })
+    return false
+  },
+
   goProfile() {
+    if (!this.requireLogin()) return
     wx.navigateTo({ url: '/pages/profile/profile' })
   },
 
@@ -136,6 +148,11 @@ Page({
     wx.navigateTo({ url: '/pages/screener/screener' })
   },
 
+  goAiPicks() {
+    if (!this.requireLogin()) return
+    wx.navigateTo({ url: '/pages/ai-fund-picks/ai-fund-picks' })
+  },
+
   goThermometer() {
     wx.navigateTo({ url: '/pages/thermometer/thermometer' })
   },
@@ -145,10 +162,12 @@ Page({
   },
 
   goSimulation() {
+    if (!this.requireLogin()) return
     wx.navigateTo({ url: '/pages/simulation/simulation' })
   },
 
   goAlerts() {
+    if (!this.requireLogin()) return
     wx.navigateTo({ url: '/pages/alerts/alerts' })
   },
 

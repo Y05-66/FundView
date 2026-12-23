@@ -1,3 +1,17 @@
+<!--
+  主布局组件（全局唯一布局）
+
+  功能：
+  - 顶部导航栏：Logo、横向菜单、搜索按钮、快捷键帮助、通知中心、主题切换、用户菜单
+  - 主体内容区：router-view 带页面切换过渡动画
+  - 底部移动端导航（自选 / 行情 / 我的）
+  - 全局悬浮：AI 助手、回到顶部按钮
+  - 全局能力：WebSocket 连接、全局快捷键、主题背景切换
+  - 移动端「行情」tab 高亮匹配多个行情相关路径
+
+  使用方式：
+  由 router 根级路由引用，作为页面容器包裹所有业务页面
+-->
 <template>
   <el-container class="layout-container">
     <!-- Header -->
@@ -27,17 +41,14 @@
           router
           class="nav-menu"
         >
-          <el-menu-item index="/watchlist">自选</el-menu-item>
+          <el-menu-item v-if="userStore.token" index="/watchlist">自选</el-menu-item>
           <el-menu-item index="/funds">基金</el-menu-item>
           <el-menu-item index="/rankings/hot">排行</el-menu-item>
           <el-menu-item index="/daily-leaderboard">涨幅榜</el-menu-item>
           <el-menu-item index="/sector-rankings">板块</el-menu-item>
-          <el-menu-item index="/screener">筛选</el-menu-item>
-          <el-menu-item index="/thermometer">温度</el-menu-item>
-          <el-menu-item index="/commodities">大宗</el-menu-item>
-          <el-menu-item index="/sector-rotation">轮动</el-menu-item>
           <el-menu-item index="/us-market">美股</el-menu-item>
-          <el-menu-item index="/simulation">模拟</el-menu-item>
+          <el-menu-item index="/screener">筛选</el-menu-item>
+          <el-menu-item v-if="userStore.token" index="/ai-fund-picks"><span>✨</span>AI选基</el-menu-item>
         </el-menu>
         <div class="header-right">
           <el-tooltip content="搜索 (Ctrl+K)" placement="bottom">
@@ -51,29 +62,30 @@
             </el-button>
           </el-tooltip>
           <NotificationCenter />
-          <el-popover placement="bottom-end" :width="340" trigger="click">
+          <el-popover placement="bottom-end" :width="300" trigger="click">
             <template #reference>
-              <el-button size="small" circle class="bg-switch-btn" aria-label="切换背景主题">
+              <el-button size="small" circle class="bg-switch-btn" aria-label="切换主题模式">
                 <el-icon><Brush /></el-icon>
               </el-button>
             </template>
-            <div class="bg-panel">
-              <div class="bg-panel-title">主题风格</div>
-              <div class="bg-grid">
+            <div class="theme-panel">
+              <div class="theme-panel-title">主题模式</div>
+              <div class="theme-modes">
                 <div
-                  v-for="theme in themes"
-                  :key="theme.id"
-                  class="bg-item"
-                  :class="{ active: bgStore.currentTheme === theme.id }"
-                  @click="bgStore.setTheme(theme.id)"
+                  v-for="mode in themeModes"
+                  :key="mode.id"
+                  class="theme-mode"
+                  :class="{ active: bgStore.currentTheme === mode.id }"
+                  @click="bgStore.setTheme(mode.id)"
                 >
-                  <div class="bg-preview" :style="theme.style">
-                    <div class="bg-preview-accent" :style="{ background: theme.cssVars['--accent-gradient'] }"></div>
+                  <div class="theme-mode-icon">
+                    <el-icon :size="18"><component :is="modeIcon(mode.id)" /></el-icon>
                   </div>
-                  <div class="bg-info">
-                    <span class="bg-name">{{ theme.name }}</span>
-                    <span class="bg-desc">{{ theme.desc }}</span>
+                  <div class="theme-mode-info">
+                    <span class="theme-mode-name">{{ mode.name }}</span>
+                    <span class="theme-mode-desc">{{ mode.desc }}</span>
                   </div>
+                  <el-icon v-if="bgStore.currentTheme === mode.id" class="theme-mode-check" :size="16"><Check /></el-icon>
                 </div>
               </div>
             </div>
@@ -82,7 +94,7 @@
             <el-dropdown @command="handleCommand">
               <span class="user-info">
                 <div class="user-avatar">
-                  <img v-if="userStore.userInfo?.avatarUrl" :src="userStore.userInfo.avatarUrl" class="user-avatar-img" />
+                  <img v-if="userStore.userInfo?.avatarUrl" :src="resolveUrl(userStore.userInfo.avatarUrl)" class="user-avatar-img" />
                   <el-icon v-else :size="16"><User /></el-icon>
                 </div>
                 <span class="username">{{ userStore.userInfo?.nickname || '用户' }}</span>
@@ -113,8 +125,8 @@
       </router-view>
     </el-main>
 
-    <!-- AI 小精灵 -->
-    <AiAssistant />
+    <!-- AI 小精灵（仅登录用户可见） -->
+    <AiAssistant v-if="userStore.token" />
 
     <!-- 回到顶部 -->
     <transition name="fade">
@@ -135,17 +147,13 @@
 
     <!-- 移动端底部导航 -->
     <div class="mobile-nav">
-      <div class="mobile-nav-item" :class="{ active: isMobileActive('/watchlist') }" @click="router.push('/watchlist')">
+      <div v-if="userStore.token" class="mobile-nav-item" :class="{ active: isMobileActive('/watchlist') }" @click="router.push('/watchlist')">
         <el-icon><Star /></el-icon>
         <span>自选</span>
       </div>
-      <div class="mobile-nav-item" :class="{ active: isMobileActive('/market-hub') || isMobileActive('/funds') || isMobileActive('/rankings') || isMobileActive('/daily-leaderboard') || isMobileActive('/sector-rankings') || isMobileActive('/screener') || isMobileActive('/thermometer') || isMobileActive('/commodities') || isMobileActive('/sector-rotation') }" @click="router.push('/market-hub')">
+      <div class="mobile-nav-item" :class="{ active: isMobileActive('/market-hub') || isMobileActive('/us-market') || isMobileActive('/funds') || isMobileActive('/rankings') || isMobileActive('/daily-leaderboard') || isMobileActive('/sector-rankings') || isMobileActive('/screener') }" @click="router.push('/market-hub')">
         <el-icon><DataLine /></el-icon>
         <span>行情</span>
-      </div>
-      <div class="mobile-nav-item" :class="{ active: isMobileActive('/simulation') }" @click="router.push('/simulation')">
-        <el-icon><Wallet /></el-icon>
-        <span>模拟</span>
       </div>
       <div class="mobile-nav-item" :class="{ active: isMobileActive('/profile') || isMobileActive('/login') }" @click="router.push(userStore.token ? '/profile' : '/login')">
         <el-icon><User /></el-icon>
@@ -162,41 +170,53 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { useBackgroundStore, BACKGROUND_THEMES } from '@/stores/background'
+import { useBackgroundStore, THEME_MODES } from '@/stores/background'
 import { ElMessage } from 'element-plus'
-import { Top, Search, Star, DataLine, User, Brush, Wallet } from '@element-plus/icons-vue'
+import { Top, Search, Star, DataLine, User, Brush, Moon, Sunny, Monitor, Check } from '@element-plus/icons-vue'
 import AiAssistant from '@/components/AiAssistant.vue'
 import NotificationCenter from '@/components/NotificationCenter.vue'
 import GlobalSearch from '@/components/GlobalSearch.vue'
 import dataUpdateWs from '@/utils/websocket'
 import { initShortcuts, SHORTCUT_HELP, getShortcutHint } from '@/utils/shortcuts'
+import { resolveUrl } from '@/utils/server'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const bgStore = useBackgroundStore()
-const themes = BACKGROUND_THEMES
+const themeModes = THEME_MODES
+// 主题模式图标映射（dark → Moon / light → Sunny / system → Monitor）
+const themeIconMap = { dark: Moon, light: Sunny, system: Monitor }
+function modeIcon(id) {
+  return themeIconMap[id] || Moon
+}
+// 全局搜索组件 ref（供快捷键与顶部搜索按钮调用）
 const globalSearchRef = ref(null)
 const showBackTop = ref(false)
 const showShortcutHelp = ref(false)
 
+// 页面滚动大于 400px 时显示回到顶部按钮
 function handleScroll() {
   showBackTop.value = window.scrollY > 400
 }
+// 平滑滚动回页面顶部
 function scrollToTop() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
+// 顶部菜单高亮：排行相关路径统一映射到 /rankings/hot
 const activeMenu = computed(() => {
   const path = route.path
   if (path.startsWith('/rankings')) return '/rankings/hot'
   return path
 })
 
+// 移动端导航高亮：精确匹配路径或以其开头的子路径
 function isMobileActive(path) {
   return route.path === path || route.path.startsWith(path + '/')
 }
 
+// 用户下拉菜单命令处理：个人中心 / 退出登录
 function handleCommand(command) {
   if (command === 'profile') {
     router.push('/profile')
@@ -208,13 +228,16 @@ function handleCommand(command) {
 }
 
 // 初始化WebSocket连接和快捷键
+// 保存快捷键清理函数引用，卸载时恢复默认行为
 let cleanupShortcuts = null
 
 onMounted(() => {
+  // 建立全局数据更新 WebSocket 连接
   dataUpdateWs.connect()
+  // 监听页面滚动以控制回到顶部按钮显隐（passive 提升滚动性能）
   window.addEventListener('scroll', handleScroll, { passive: true })
 
-  // 初始化全局快捷键
+  // 初始化全局快捷键（搜索 / 自选 / 刷新 / 后退）
   cleanupShortcuts = initShortcuts({
     onSearch: () => {
       globalSearchRef.value?.open()
@@ -232,6 +255,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  // 断开 WebSocket 连接并移除事件监听，避免内存泄漏
   dataUpdateWs.disconnect()
   window.removeEventListener('scroll', handleScroll)
   if (cleanupShortcuts) cleanupShortcuts()
@@ -415,12 +439,17 @@ onUnmounted(() => {
 }
 
 .shortcut-help-btn {
-  background: transparent;
+  background: var(--tint-04, rgba(255,255,255,0.04));
   border: 1px solid var(--border-color, #2a2a3a);
   color: var(--text-secondary, #8b8b9e);
+  transition: all 0.2s ease;
+  width: 32px;
+  height: 32px;
+
   &:hover {
-    background: var(--card-bg, #1a1a2e);
-    color: var(--text-primary, #e8e8f0);
+    background: var(--tint-08, rgba(255,255,255,0.08));
+    color: var(--accent-blue, #4f8eff);
+    border-color: rgba(var(--accent-blue-rgb, 79,142,255), 0.3);
   }
 }
 
@@ -487,6 +516,8 @@ onUnmounted(() => {
 }
 
 .main-content {
+  position: relative;
+  z-index: 1;
   background: transparent;
   min-height: calc(100vh - 64px);
   padding: 0;
@@ -520,91 +551,94 @@ onUnmounted(() => {
   border-bottom: none !important;
 }
 
-.bg-panel {
+.theme-panel {
   padding: 4px 0;
 }
 
-.bg-panel-title {
+.theme-panel-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary, #e8e8f0);
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   letter-spacing: 0.5px;
 }
 
-.bg-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
+.theme-modes {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
-.bg-item {
-  text-align: center;
+.theme-mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   cursor: pointer;
-  padding: 8px 6px;
+  padding: 10px 12px;
   border-radius: 10px;
-  border: 2px solid transparent;
-  transition: all 0.2s ease;
+  border: 1.5px solid transparent;
   background: var(--tint-03, rgba(255,255,255,0.02));
+  transition: all 0.2s ease;
 }
 
-.bg-item:hover {
+.theme-mode:hover {
   background: var(--tint-06, rgba(255,255,255,0.05));
   border-color: var(--border-secondary, var(--tint-08));
 }
 
-.bg-item.active {
+.theme-mode.active {
   border-color: var(--accent-blue, #4f8eff);
-  background: rgba(var(--accent-blue-rgb, 79,142,255), 0.06);
+  background: rgba(var(--accent-blue-rgb, 79,142,255), 0.08);
 }
 
-.bg-preview {
-  width: 100%;
-  height: 40px;
-  border-radius: 8px;
-  border: 1px solid var(--border-secondary, var(--tint-08));
-  margin-bottom: 6px;
-  overflow: hidden;
-  position: relative;
+.theme-mode-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--text-secondary, #8b8b9e);
+  background: var(--tint-05, rgba(255,255,255,0.04));
+  transition: all 0.2s ease;
 }
 
-.bg-preview-accent {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  border-radius: 0 0 7px 7px;
+.theme-mode.active .theme-mode-icon {
+  color: var(--accent-blue, #4f8eff);
+  background: rgba(var(--accent-blue-rgb, 79,142,255), 0.12);
 }
 
-.bg-info {
+.theme-mode-info {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  flex: 1;
 }
 
-.bg-name {
-  font-size: 12px;
+.theme-mode-name {
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-primary, #e8e8f0);
   line-height: 1.3;
 }
 
-.bg-desc {
-  font-size: 10px;
+.theme-mode-desc {
+  font-size: 11px;
   color: var(--text-secondary, #8b8b9e);
   line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.bg-item.active .bg-name {
+.theme-mode.active .theme-mode-name {
   color: var(--accent-blue, #4f8eff);
 }
 
-.bg-item.active .bg-desc {
+.theme-mode.active .theme-mode-desc {
   color: rgba(var(--accent-blue-rgb, 79,142,255), 0.7);
+}
+
+.theme-mode-check {
+  color: var(--accent-blue, #4f8eff);
+  flex-shrink: 0;
 }
 
 /* 移动端底部导航 - 默认隐藏 */

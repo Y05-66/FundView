@@ -398,9 +398,9 @@ export function getPreviousDaySameTimeAmount() {
   return api.get('/market/indices/prev-same-time')
 }
 
-// Commodities
-export function getCommodities() {
-  return api.get('/market/commodities')
+// 同花顺风格成交额汇总：预测全天 + 5日均额 + 60日均额（单位万元）
+export function getTurnoverSummary() {
+  return api.get('/market/indices/turnover-summary')
 }
 
 // US Market
@@ -412,8 +412,18 @@ export function getUSIndices() {
   return api.get('/market/us/indices')
 }
 
+// 美股三大指数期货行情（标普500/纳斯达克100/道琼斯期货）
+export function getUSIndexFutures() {
+  return api.get('/market/us/futures')
+}
+
 export function getUSFunds(limit = 50) {
   return api.get('/market/us/funds', { params: { limit } })
+}
+
+/** 批量获取自选美股基金当前估算（一次请求计算全部，避免逐只请求的多次网络往返） */
+export function getUSFundsEstimates(fundCodes) {
+  return api.get('/market/us/funds/estimates', { params: { fundCodes: (fundCodes || []).join(',') } })
 }
 
 export function getUSIndexTrend(secid) {
@@ -426,6 +436,16 @@ export function getUSIndexKline(secid, params) {
 
 export function getUSIndexIntraday(secid) {
   return api.get(`/market/us/indices/${secid}/intraday`)
+}
+
+// 美股热门题材板块涨幅（v=8 版本参数用于规避旧缓存，避免前端 sessionStorage 中旧的板块成分被命中）
+export function getUSSectors() {
+  return api.get('/market/us/sectors', { params: { v: 8 } })
+}
+
+// 美股个股涨幅榜单
+export function getUSStockRank(sort = 'desc', limit = 30) {
+  return api.get('/market/us/stocks', { params: { sort, limit } })
 }
 
 // 用户自选美股基金
@@ -736,21 +756,4 @@ export function resetSimAccount() {
 /** 获取模拟交易收益日历 */
 export function getSimProfitCalendar(year, month) {
   return api.get('/simulation/profit-calendar', { params: { year, month } })
-}
-
-// ========== 行业轮动 ==========
-
-/** 获取板块轮动数据 */
-export function getSectorRotation(params) {
-  return api.get('/market/sector-rotation', { params, timeout: 60000 })
-}
-
-/** 获取板块资金流向 */
-export function getSectorFlow(params) {
-  return api.get('/market/sector-flow', { params, timeout: 60000 })
-}
-
-/** 获取板块热力图 */
-export function getSectorHeatmap(params) {
-  return api.get('/market/sector-heatmap', { params, timeout: 60000 })
 }

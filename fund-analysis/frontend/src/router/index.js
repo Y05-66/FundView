@@ -1,3 +1,12 @@
+/**
+ * 前端路由配置文件
+ *
+ * 功能：
+ * - 定义应用全部路由：主布局内的业务页面 + 欢迎/登录/注册独立页面 + 404 兜底
+ * - 页面 meta：title（浏览器标签标题）、requiresAuth（需登录访问）、parent（面包屑父级路由名）
+ * - scrollBehavior：返回时恢复滚动位置，前进时回到顶部
+ * - 全局守卫 beforeEach：设置标题、登录 / 游客 / 首次访问分流与鉴权跳转
+ */
 import { createRouter, createWebHistory } from 'vue-router'
 import MainLayout from '@/layouts/MainLayout.vue'
 
@@ -5,7 +14,6 @@ const routes = [
   {
     path: '/',
     component: MainLayout,
-    redirect: '/watchlist',
     children: [
       {
         path: 'funds',
@@ -17,7 +25,7 @@ const routes = [
         path: 'watchlist',
         name: 'Watchlist',
         component: () => import('@/views/fund/Watchlist.vue'),
-        meta: { title: '自选基金' }
+        meta: { title: '自选基金', requiresAuth: true }
       },
       {
         path: 'funds/:code',
@@ -44,6 +52,12 @@ const routes = [
         meta: { title: '基金筛选' }
       },
       {
+        path: 'ai-fund-picks',
+        name: 'AiFundPicks',
+        component: () => import('@/views/fund/AiFundPicks.vue'),
+        meta: { title: 'AI 智能选基', requiresAuth: true }
+      },
+      {
         path: 'trading-calendar',
         name: 'TradingCalendar',
         component: () => import('@/views/fund/TradingCalendar.vue'),
@@ -68,6 +82,12 @@ const routes = [
         meta: { title: '板块排名' }
       },
       {
+        path: 'sector-funds',
+        name: 'SectorFunds',
+        component: () => import('@/views/fund/SectorFunds.vue'),
+        meta: { title: '板块基金' }
+      },
+      {
         path: 'health-score/:code',
         name: 'HealthScore',
         component: () => import('@/views/analysis/HealthScore.vue'),
@@ -86,18 +106,6 @@ const routes = [
         meta: { title: '行情' }
       },
       {
-        path: 'thermometer',
-        name: 'MarketThermometer',
-        component: () => import('@/views/market/MarketThermometer.vue'),
-        meta: { title: '市场温度计' }
-      },
-      {
-        path: 'commodities',
-        name: 'Commodities',
-        component: () => import('@/views/market/CommodityIndex.vue'),
-        meta: { title: '大宗行情' }
-      },
-      {
         path: 'us-market',
         name: 'USMarket',
         component: () => import('@/views/market/USMarket.vue'),
@@ -107,7 +115,7 @@ const routes = [
         path: 'profile',
         name: 'Profile',
         component: () => import('@/views/user/Profile.vue'),
-        meta: { title: '个人中心' }
+        meta: { title: '个人中心', requiresAuth: true }
       },
       {
         path: 'funds/:code/style-drift',
@@ -143,7 +151,7 @@ const routes = [
         path: 'alerts',
         name: 'Alerts',
         component: () => import('@/views/user/Alerts.vue'),
-        meta: { title: '我的预警' }
+        meta: { title: '我的预警', requiresAuth: true }
       },
       {
         path: 'portfolios',
@@ -156,14 +164,14 @@ const routes = [
         name: 'Simulation',
         component: () => import('@/views/fund/Simulation.vue'),
         meta: { title: '模拟交易', requiresAuth: true }
-      },
-      {
-        path: 'sector-rotation',
-        name: 'SectorRotation',
-        component: () => import('@/views/market/SectorRotation.vue'),
-        meta: { title: '行业轮动' }
       }
     ]
+  },
+  {
+    path: '/welcome',
+    name: 'Welcome',
+    component: () => import('@/views/welcome/Welcome.vue'),
+    meta: { title: '欢迎' }
   },
   {
     path: '/login',
@@ -180,7 +188,7 @@ const routes = [
   {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
-    redirect: '/watchlist'
+    redirect: '/'
   }
 ]
 
@@ -197,21 +205,53 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   document.title = `${to.meta.title || '基金分析系统'} - 基金分析系统`
   const token = localStorage.getItem('token')
+  const guestEntered = localStorage.getItem('guest_entered') === '1'
 
-  // 登录/注册页：已登录用户跳转首页
-  const isAuthPage = ['/login', '/register'].includes(to.path)
-  if (isAuthPage && token) {
-    next('/')
+  // 登录/注册页：已登录用户跳转首页，未登录用户直接放行
+  if (to.path === '/login' || to.path === '/register') {
+    if (token) {
+      next('/funds')
+    } else {
+      next()
+    }
     return
   }
 
-  // 需要登录的页面：未登录跳转登录页
+  // 欢迎页：已登录用户不再看到入口选择页
+  if (to.path === '/welcome') {
+    if (token) {
+      next('/funds')
+    } else {
+      next()
+    }
+    return
+  }
+
+  // 根路径分流：已登录/已选游客身份进入首页，否则先到入口选择页
+  if (to.path === '/') {
+    if (token || guestEntered) {
+      next('/funds')
+    } else {
+      next({ path: '/welcome', query: { redirect: '/funds' } })
+    }
+    return
+  }
+
+  // 游客模式：仅需要登录的个人化页面（自选、AI选基、个人中心、预警、组合、模拟交易等）
+  // 未登录时跳转登录页（携带 redirect 以便登录后回跳原页面）
+  // 其余公开浏览页面（基金、排行、行情、分析等）游客可直接访问
   if (to.meta.requiresAuth && !token) {
     next({ path: '/login', query: { redirect: to.fullPath } })
     return
   }
 
-  // 游客模式：其他页面都可以访问
+  // 首次访问入口：未登录且尚未选择过身份的用户，直接打开任意公开页面时
+  // 先进入入口选择页（登录/注册/游客），选择后记住标识不再打扰
+  if (!token && !guestEntered) {
+    next({ path: '/welcome', query: { redirect: to.fullPath } })
+    return
+  }
+
   next()
 })
 

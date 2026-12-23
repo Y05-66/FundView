@@ -96,6 +96,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getHoldingsPenetration, getPortfolioPenetration, getTopHoldings, getFundDetail } from '@/api/fund'
 import echarts from '@/utils/echarts'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 
 /**
@@ -156,6 +157,12 @@ async function fetchData() {
       holdings.value = penRes?.holdings || penRes || []
       fundInfo.value = detailRes
     } else {
+      // 组合穿透模式：依赖自选组合数据，游客未登录时终止
+      if (!localStorage.getItem('token')) {
+        ElMessage.info('请先登录后查看组合穿透')
+        router.push({ path: '/login', query: { redirect: route.fullPath } })
+        return
+      }
       const penRes = await getPortfolioPenetration()
       holdings.value = penRes?.holdings || penRes || []
     }
@@ -173,6 +180,12 @@ async function fetchData() {
  * 切换单基金/组合模式时重新加载数据
  */
 function onModeChange() {
+  // 游客模式：组合穿透依赖自选组合（个人化数据），需登录后使用
+  if (mode.value === 'portfolio' && !localStorage.getItem('token')) {
+    ElMessage.info('请先登录后查看组合穿透')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
   fetchData()
 }
 
@@ -249,8 +262,8 @@ function renderPieChart() {
       data: pieData
     }],
     color: [
-      '#4f8eff', '#a855f7', '#ec4899', '#f5222d', '#faad14',
-      '#52c41a', '#13c2c2', '#722ed1', '#eb2f96', '#fa8c16',
+      '#4f8eff', '#a855f7', '#ec4899', '#f5484d', '#faad14',
+      '#00c978', '#13c2c2', '#722ed1', '#eb2f96', '#fa8c16',
       '#2f54eb', '#1890ff', '#597ef7', '#9254de', '#f759ab'
     ]
   })
@@ -285,10 +298,10 @@ function renderTreemap() {
       textStyle: { color: '#e8e8f0', fontSize: 12 },
       formatter: function (params) {
         const d = params.data
-        return `<div style="font-weight:600;margin-bottom:4px;">${d.name} (${d.stockCode})</div>
-          <div style="color:#8b8b9e;">持仓比例: ${d.value.toFixed(2)}%</div>
-          <div style="color:#8b8b9e;">持有基金: ${d.heldByCount} 只</div>
-          <div style="color:#8b8b9e;">行业: ${d.sector || '-'}</div>`
+        return `<div style="font-weight:600;margin-bottom:4px;color:var(--text-primary);">${d.name} (${d.stockCode})</div>
+          <div style="color:var(--text-secondary);">持仓比例: ${d.value.toFixed(2)}%</div>
+          <div style="color:var(--text-secondary);">持有基金: ${d.heldByCount} 只</div>
+          <div style="color:var(--text-secondary);">行业: ${d.sector || '-'}</div>`
       }
     },
     series: [{

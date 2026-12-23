@@ -1,3 +1,21 @@
+<!--
+  虚拟滚动列表组件
+
+  功能：
+  - 针对超长列表（数千行）按需渲染可见区域，大幅减少 DOM 节点数与重排开销
+  - 固定行高策略：用「占位容器」撑开总滚动高度，再用 translateY 定位可见项
+  - 上下缓冲渲染（buffer + 额外量），避免快速滚动出现空白闪烁
+  - 监听滚动到底部，触发 scroll-end 事件（可用于上拉加载更多）
+  - 提供 scrollToIndex 方法外部定位到指定索引位置
+
+  场景：
+  行情列表、自选列表等数据量大且需要流畅滚动的位置。
+
+  使用方式：
+  <VirtualList :items="list" :item-height="50" :height="500" @scroll-end="loadMore">
+    <template #default="{ item, index }">...</template>
+  </VirtualList>
+-->
 <template>
   <div
     ref="containerRef"
@@ -52,6 +70,7 @@ const props = defineProps({
   }
 })
 
+// 滚动到底部事件（触发时可加载更多数据）
 const emit = defineEmits(['scroll-end'])
 
 const containerRef = ref(null)

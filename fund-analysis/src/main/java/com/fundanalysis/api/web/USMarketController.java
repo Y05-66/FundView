@@ -80,6 +80,20 @@ public class USMarketController {
     }
 
     /**
+     * 获取美股三大指数期货行情
+     *
+     * <p>返回标普500期货、纳斯达克100期货、道琼斯期货的最新价与涨跌数据，
+     * 数据来自新浪外盘期货接口，期货定义在 <code>fund.analysis.us-market.index-futures</code> 配置。</p>
+     *
+     * @return 指数期货行情列表
+     */
+    @Operation(summary = "获取美股三大指数期货行情", description = "返回标普500、纳斯达克100、道琼斯期货的最新价与涨跌")
+    @GetMapping("/futures")
+    public ApiResponse<List<Map<String, Object>>> getUSIndexFutures() {
+        return ApiResponse.ok(usMarketService.getUSIndexFutures());
+    }
+
+    /**
      * 获取美股基金列表及估算涨幅
      *
      * <p>返回美股基金（market_region='US'）的列表，包含基于持仓的实时估算涨幅。</p>
@@ -92,6 +106,26 @@ public class USMarketController {
     public ApiResponse<List<Map<String, Object>>> getUSFunds(
             @Parameter(description = "返回数量") @RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(usMarketService.getUSFundEstimates(limit));
+    }
+
+    /**
+     * 批量获取多只自选美股基金当前估算
+     *
+     * <p>一次请求批量计算多只基金的估算涨幅（盘前优先，回落普通估算），
+     * 服务端并行执行，避免前端逐只请求造成的 N 次网络往返。</p>
+     *
+     * @param fundCodes 逗号分隔的基金代码列表
+     * @return 每只基金的估算结果
+     */
+    @Operation(summary = "批量获取自选美股基金估算", description = "一次请求批量计算多只基金的估算涨幅，避免逐只请求的多次网络往返")
+    @GetMapping("/funds/estimates")
+    public ApiResponse<List<Map<String, Object>>> getUSFundEstimates(
+            @Parameter(description = "逗号分隔的基金代码列表") @RequestParam String fundCodes) {
+        List<String> codes = java.util.Arrays.stream(fundCodes.split(","))
+                .map(String::trim)
+                .filter(code -> !code.isEmpty())
+                .toList();
+        return ApiResponse.ok(usMarketService.getUSFundEstimatesByCodes(codes));
     }
 
     /**
@@ -198,6 +232,35 @@ public class USMarketController {
             log.error("US index intraday error for {}: {}", secid, e.getMessage(), e);
             return ApiResponse.ok(List.of());
         }
+    }
+
+    /**
+     * 获取美股行业板块涨幅（GICS 11 大行业 ETF 代理）
+     *
+     * <p>使用 State Street 标普 11 只 GICS 行业 ETF 作为行业板块数据源，
+     * 全时段可用（夜盘/盘前/盘中/盘后），无实时报价时降级标记延后报价。</p>
+     *
+     * @return 板块涨幅列表，按涨幅降序
+     */
+    @Operation(summary = "获取美股行业板块涨幅", description = "基于 GICS 11 大行业 ETF 的板块涨幅，支持夜盘/盘前/盘中/盘后全时段")
+    @GetMapping("/sectors")
+    public ApiResponse<List<Map<String, Object>>> getUSSectors() {
+        return ApiResponse.ok(usMarketService.getUSSectorPerformance());
+    }
+
+    /**
+     * 获取热门美股个股涨幅榜单
+     *
+     * @param sort  排序方式：desc=涨幅榜（默认），asc=跌幅榜
+     * @param limit 返回数量，默认 20，最大 50
+     * @return 个股涨跌榜列表
+     */
+    @Operation(summary = "获取美股个股涨幅榜单", description = "基于热门美股股票池的个股涨幅排行，支持夜盘/盘前/盘中/盘后全时段")
+    @GetMapping("/stocks")
+    public ApiResponse<List<Map<String, Object>>> getUSStockRank(
+            @Parameter(description = "排序方式: desc=涨幅榜, asc=跌幅榜") @RequestParam(defaultValue = "desc") String sort,
+            @Parameter(description = "返回数量") @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.ok(usMarketService.getUSStockRank(sort, limit));
     }
 
     // ==================== 用户自选美股基金 ====================

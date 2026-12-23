@@ -15,6 +15,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import javax.crypto.SecretKey;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,35 +53,32 @@ public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
     /**
      * WebSocket连接建立后的回调
      *
-     * <p>从URL查询参数中解析JWT token进行身份验证。
-     * 如果token缺失或无效，关闭连接。</p>
+     * <p>数据更新推送是公开行情通知，允许匿名连接。
+     * 若URL查询参数中携带JWT token，则解析出用户ID用于身份识别。</p>
      *
      * @param session WebSocket会话对象
      */
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        // JWT 验证：从 query param 中获取 token
+        // 数据更新推送均为公开行情数据（基金列表/板块/指数），允许匿名连接。
+        // 若携带有效 JWT token 则同时识别用户身份，便于后续按需扩展定向推送。
         String query = session.getUri() != null ? session.getUri().getQuery() : null;
+        Long userId = 0L;
         if (query != null) {
             for (String param : query.split("&")) {
                 if (param.startsWith("token=")) {
                     String token = param.substring(6);
-                    Long userId = parseUserId(token);
-                    if (userId != null && userId > 0) {
-                        sessions.add(session);
-                        log.info("DataUpdate WebSocket connected: sessionId={}, userId={}", session.getId(), userId);
-                        return;
+                    Long parsed = parseUserId(token);
+                    if (parsed != null && parsed > 0) {
+                        userId = parsed;
                     }
+                    break;
                 }
             }
         }
-        // No valid token — reject the connection
-        log.warn("DataUpdate WebSocket 连接被拒绝：缺少有效的JWT token, sessionId={}", session.getId());
-        try {
-            session.close(org.springframework.web.socket.CloseStatus.NOT_ACCEPTABLE);
-        } catch (IOException e) {
-            log.warn("关闭未认证WebSocket连接失败: {}", e.getMessage());
-        }
+
+        sessions.add(session);
+        log.info("DataUpdate WebSocket connected: sessionId={}, userId={}", session.getId(), userId);
     }
 
     /**
@@ -123,12 +121,12 @@ public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        Map<String, Object> notification = Map.of(
-                "type", "data_update",
-                "updateType", updateType,
-                "data", data,
-                "timestamp", System.currentTimeMillis()
-        );
+        // 使用 HashMap 避免 Map.of 在 data 为 null 时抛 NPE
+        Map<String, Object> notification = new HashMap<>();
+        notification.put("type", "data_update");
+        notification.put("updateType", updateType == null ? "unknown" : updateType);
+        notification.put("data", data == null ? "" : data);
+        notification.put("timestamp", System.currentTimeMillis());
 
         try {
             String json = objectMapper.writeValueAsString(notification);
@@ -136,17 +134,19 @@ public class DataUpdateWebSocketHandler extends TextWebSocketHandler {
 
             // 遍历所有连接的会话，发送更新通知
             for (WebSocketSession session : sessions) {
-                if (session.isOpen()) {
-                    // 使用会话级锁保证同一会话的消息串行发送
-                    // 当多个调度器并发调用 notifyUpdate 时，避免消息交错
-                    Object lock = sessionLocks.computeIfAbsent(session, k -> new Object());
-                    synchronized (lock) {
-                        try {
-                            session.sendMessage(message);
-                        } catch (IOException e) {
-                            log.warn("Failed to send message to session {}: {}", session.getId(), e.getMessage());
-                            sessions.remove(session);
-                        }
+                if (!session.isOpen()) {
+                    sessions.remove(session);
+                    continue;
+                }
+                // 使用会话级锁保证同一会话的消息串行发送
+                // 当多个调度器并发调用 notifyUpdate 时，避免消息交错
+                Object lock = sessionLocks.computeIfAbsent(session, k -> new Object());
+                synchronized (lock) {
+                    try {
+                        session.sendMessage(message);
+                    } catch (IOException e) {
+                        log.warn("Failed to send message to session {}: {}", session.getId(), e.getMessage());
+                        sessions.remove(session);
                     }
                 }
             }

@@ -319,12 +319,20 @@ public class DashScopeAdapter implements AiPort {
     /**
      * 使用视觉模型识别图片内容（用于截图导入等场景）
      *
-     * @param imageBase64 图片的 base64 编码
+     * @param imageBase64 图片数据，支持完整 data URL（如 data:image/jpeg;base64,xxxx）或裸 base64
      * @param prompt      识别提示词
      * @return AI 模型的回复文本
      */
     public String chatWithVision(String imageBase64, String prompt) {
-        String dataUrl = "data:image/png;base64," + imageBase64;
+        // 前端上传的原生 data URL 带有真实 MIME 类型（JPEG/PNG），
+        // 若已被剥掉前缀则按标准的 JPEG 兼容格式（模型通常支持 img/png、img/jpg），默认补 PNG 前缀
+        String dataUrl;
+        if (imageBase64 != null && imageBase64.startsWith("data:")) {
+            dataUrl = imageBase64;
+        } else {
+            dataUrl = "data:image/png;base64," + imageBase64;
+        }
+
         ChatMessage visionMsg = ChatMessage.withImage("user", prompt, dataUrl);
         List<ChatMessage> messages = List.of(visionMsg);
 

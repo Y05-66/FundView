@@ -2,6 +2,7 @@ package com.fundanalysis.application.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fundanalysis.application.port.AiPort;
+import com.fundanalysis.config.FundAnalysisProperties;
 import com.fundanalysis.domain.model.ChatMessage;
 import com.fundanalysis.infrastructure.persistence.entity.ChatHistoryEntity;
 import com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter;
@@ -50,6 +51,8 @@ public class AiService {
     private final FundNavMapper fundNavMapper;
     /** 天天基金数据源适配器（用于获取实时行情数据注入AI上下文） */
     private final TiantianFundDataSourceAdapter dataSourceAdapter;
+    /** 外部配置（AI 市场关键词等，代码不写死业务数据） */
+    private final FundAnalysisProperties fundAnalysisProperties;
 
     /** AI 系统提示词（从配置文件读取） */
     @Value("${ai.system-prompt}")
@@ -62,13 +65,13 @@ public class AiService {
     /** 基金代码正则模式（6位数字） */
     private static final Pattern FUND_CODE_PATTERN = Pattern.compile("\\d{6}");
 
-    /** 市场相关关键词，用于检测用户是否在询问市场行情 */
-    private static final String[] MARKET_KEYWORDS = {
-            "市场", "大盘", "行情", "走势", "涨跌", "指数", "板块", "涨幅", "跌幅",
-            "今天", "今日", "最近", "近期", "股市", "A股", "港股", "美股",
-            "上证", "深证", "创业板", "科创", "恒生", "纳斯达克", "标普", "道琼斯",
-            "牛市", "熊市", "震荡", "反弹", "回调", "暴跌", "暴涨"
-    };
+    /**
+     * 市场相关关键词（来自外部配置 fund.analysis.ai-helper.market-keywords），
+     * 用于检测用户是否在询问市场行情，代码不写死具体关键词
+     */
+    private List<String> marketKeywords() {
+        return fundAnalysisProperties.getAiHelper().getMarketKeywords();
+    }
 
     /**
      * 非流式聊天接口
@@ -229,7 +232,7 @@ public class AiService {
 
         // 检测是否为市场相关问题，注入实时行情数据
         boolean isMarketQuestion = false;
-        for (String keyword : MARKET_KEYWORDS) {
+        for (String keyword : marketKeywords()) {
             if (userMessage.contains(keyword)) {
                 isMarketQuestion = true;
                 break;
@@ -366,6 +369,7 @@ public class AiService {
             case 5 -> "另类";
             case 6 -> "FOF";
             case 7 -> "QDII";
+            case 0 -> "未分类";
             default -> "未知";
         };
     }

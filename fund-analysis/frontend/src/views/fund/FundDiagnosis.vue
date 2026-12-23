@@ -57,7 +57,7 @@
               <div class="score-ring">
                 <svg viewBox="0 0 180 180">
                   <circle cx="90" cy="90" r="78" fill="none"
-                    stroke="rgba(255,255,255,0.04)" stroke-width="12"/>
+                    style="stroke: rgba(var(--ink-rgb), 0.04)" stroke-width="12"/>
                   <circle cx="90" cy="90" r="78" fill="none"
                     stroke="url(#diagnosisGradient)" stroke-width="12"
                     stroke-linecap="round"
@@ -551,7 +551,7 @@ function renderRadar() {
           const score = value[i]
           const color = score >= 80 ? '#22c55e' : score >= 60 ? '#4f8eff' : score >= 40 ? '#eab308' : '#ef4444'
           html += `<div style="display:flex;justify-content:space-between;gap:16px;margin:4px 0;">
-            <span style="color:#8b8b9e;">${d.label}</span>
+            <span style="color:var(--text-secondary);">${d.label}</span>
             <span style="color:${color};font-weight:600;">${score}分</span>
           </div>`
         })
@@ -712,8 +712,8 @@ onUnmounted(() => {
 
 <style scoped>
 .fund-diagnosis-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --accent-color: #4f8eff;
   --purple-color: #a855f7;
   --text-primary: #e8e8f0;

@@ -158,7 +158,7 @@ function renderRadar() {
   if (radarChart) radarChart.dispose()
   radarChart = echarts.init(radarChartRef.value)
 
-  const colors = ['#4f8eff', '#a855f7', '#f5222d', '#52c41a', '#faad14', '#ec4899', '#14b8a6']
+  const colors = ['#4f8eff', '#a855f7', '#f5484d', '#00c978', '#faad14', '#ec4899', '#14b8a6']
 
   // Normalize values for radar dimensions
   const maxTenure = Math.max(...managers.value.map(m => Number(m.tenureDays || 0)), 1)

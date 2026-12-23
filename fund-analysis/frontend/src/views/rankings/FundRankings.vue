@@ -14,25 +14,15 @@
         <div class="title-area">
           <h3>基金排行榜</h3>
           <span v-if="dataDate" class="data-date">数据日期: {{ dataDate }}</span>
+          <span v-if="estimateMode" class="estimate-mode-tag">盘中估值 · 19:00 后自动切换实际净值</span>
         </div>
         <div class="header-controls">
           <el-select v-model="fundType" @change="onFundTypeChange" placeholder="全部类型" clearable size="small" style="width: 120px">
             <el-option label="全部类型" :value="null" />
-            <el-option label="股票型" :value="1" />
-            <el-option label="混合型" :value="2" />
-            <el-option label="债券型" :value="3" />
-            <el-option label="货币型" :value="4" />
-            <el-option label="另类" :value="5" />
-            <el-option label="FOF" :value="6" />
-            <el-option label="QDII" :value="7" />
+            <el-option v-for="cat in sharedFundTypes" :key="cat.code" :label="cat.name" :value="cat.code" />
           </el-select>
           <el-radio-group v-model="rankType" @change="onRankTypeChange" size="small">
-            <el-radio-button label="hot">热门排行</el-radio-button>
-            <el-radio-button label="return1w">近1周</el-radio-button>
-            <el-radio-button label="return1m">近1月</el-radio-button>
-            <el-radio-button label="return1y">近1年</el-radio-button>
-            <el-radio-button label="scale">规模排行</el-radio-button>
-            <el-radio-button label="fee">费率排行</el-radio-button>
+            <el-radio-button v-for="opt in rankTypeOptions" :key="opt.value" :label="opt.value">{{ opt.label }}</el-radio-button>
           </el-radio-group>
           <el-button size="small" @click="handleExport">
             <el-icon><Download /></el-icon> 导出
@@ -110,7 +100,7 @@
             <span v-else class="metric-label">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="数值" width="110" sortable="custom" prop="metricValue">
+        <el-table-column :label="metricLabel" width="110" sortable="custom" prop="metricValue">
           <template #default="{ row }">
             <span :class="getColorClass(row.metricValue)" class="metric-value">
               {{ formatMetric(row.metricValue) }}
@@ -192,12 +182,14 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getRankings } from '@/api/fund'
 import { invalidateCacheByPrefix } from '@/utils/cache'
 import { ElMessage } from 'element-plus'
 import { Filter, Download, Histogram } from '@element-plus/icons-vue'
+import { loadFundTypes, fundTypes as sharedFundTypes } from '@/utils/fundTypes'
+import { loadAppConfig, rankingTypeNames as sharedRankingTypeNames } from '@/utils/appConfig'
 
 const route = useRoute()
 const router = useRouter()
@@ -207,12 +199,24 @@ const loading = ref(false)
 const rankList = ref([])
 /** 当前排行类型（hot/return1w/return1m/return1y/scale/fee） */
 const rankType = ref('hot')
+/** 排行类型选项（显示名称来自后端公开配置，代码不写死） */
+const rankTypeOptions = computed(() =>
+  Object.entries(sharedRankingTypeNames.value).map(([value, label]) => ({ value, label }))
+)
 /** 基金类型筛选（null 表示全部） */
 const fundType = ref(null)
 /** 分页配置 */
 const pagination = ref({ page: 1, size: 20, total: 0 })
 /** 排行数据日期 */
 const dataDate = ref(null)
+/** 是否为盘中估值口径（19:00 前显示当日估值涨幅，实际净值入库后自动切换） */
+const estimateMode = ref(false)
+
+/** 指标列名称（热榜按当前口径显示，19:00 前为估值涨幅，之后为实际日涨幅） */
+const metricLabel = computed(() => {
+  if (rankType.value === 'hot') return estimateMode.value ? '估值涨幅(%)' : '日涨幅(%)'
+  return '数值'
+})
 
 // ========== 筛选和对比功能 ==========
 /** 是否显示高级筛选面板 */
@@ -267,8 +271,10 @@ async function fetchRankings() {
     pagination.value.total = res.total || 0
     if (res.records && res.records.length > 0 && res.records[0].dataDate) {
       dataDate.value = res.records[0].dataDate
+      estimateMode.value = res.records[0].isEstimate === true
     } else {
       dataDate.value = null
+      estimateMode.value = false
     }
   } catch (e) {
     console.error(e)
@@ -316,7 +322,7 @@ function resetFilters() {
 async function handleExport() {
   try {
     const { exportRankings } = await import('@/utils/export')
-    exportRankings(rankList.value, rankType.value)
+    await exportRankings(rankList.value, rankType.value)
     ElMessage.success('导出成功')
   } catch (e) {
     ElMessage.error('导出失败')
@@ -412,7 +418,11 @@ watch(() => route.params.type, (val) => {
   fetchRankings()
 }, { immediate: true })
 
-// onMounted(fetchRankings) -- 已由 watcher immediate: true 触发，避免重复请求
+// onMounted 仅负责加载基金类型选项与业务配置（排行数据已由 watcher immediate: true 触发）
+onMounted(() => {
+  loadFundTypes()
+  loadAppConfig()
+})
 </script>
 
 <style scoped>
@@ -428,6 +438,64 @@ watch(() => route.params.type, (val) => {
   background: var(--border-primary, var(--tint-04));
   padding: 4px 10px;
   border-radius: 6px;
+}
+
+.estimate-mode-tag {
+  font-size: 12px;
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.4);
+  padding: 3px 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.estimate-badge {
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.4);
+}
+
+.estimate-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.08);
+  border: 1px solid rgba(245, 166, 35, 0.25);
+  border-radius: 8px;
+}
+
+.metric-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.metric-question {
+  font-size: 12px;
+  color: var(--text-secondary, #8b8b9e);
+  cursor: pointer;
+  vertical-align: -1px;
+}
+
+.est-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 500;
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  border-radius: 4px;
+  vertical-align: 1px;
+  cursor: default;
 }
 
 .header-controls {

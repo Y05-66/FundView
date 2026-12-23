@@ -5,7 +5,7 @@ echo ========================================
 echo.
 
 echo [1/2] Compiling backend...
-call mvnw.cmd clean compile -q
+call mvn clean compile -q
 if %ERRORLEVEL% neq 0 (
     echo Compilation failed!
     pause
@@ -25,4 +25,4 @@ echo   1. 启动 Nginx: cd nginx\nginx-1.26.2 && start.bat
 echo   2. 访问: http://localhost
 echo ========================================
 echo.
-call mvnw.cmd spring-boot:run
+call mvn spring-boot:run

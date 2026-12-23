@@ -1,10 +1,12 @@
 package com.fundanalysis.application.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.fundanalysis.api.dto.FundInfoDto;
 import com.fundanalysis.api.web.DataUpdateWebSocketHandler;
 import com.fundanalysis.application.port.FundDataSourcePort;
 import com.fundanalysis.common.util.TradingDayUtil;
 import com.fundanalysis.common.util.TradingDayUtil.UsSession;
+import com.fundanalysis.config.FundAnalysisProperties;
 import com.fundanalysis.domain.model.FundNav;
 import com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter;
 import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
@@ -49,10 +51,9 @@ import java.util.stream.Collectors;
  *   <li>交易日实时估值更新（9:25-19:00，每30秒从东方财富排行榜API获取涨幅数据）</li>
  *   <li>收盘后实际净值抓取（19:00-22:00，批量API校正估值数据）</li>
  *   <li>QDII基金专用更新（基于腾讯API + 持仓自主估值，支持美股开盘实时跟踪）</li>
- *   <li>大盘指数与商品期货行情刷新（每5秒）</li>
+ *   <li>大盘指数行情刷新（每5秒）</li>
  *   <li>午夜缓存清理（重置基金详情、删除过期NAV、清理持仓数据）</li>
  *   <li>每日定投执行与买入确认</li>
- *   <li>模拟交易持仓更新</li>
  *   <li>启动时自动校验节假日数据完整性并补充缺失的历史NAV</li>
  * </ul>
  *
@@ -83,6 +84,27 @@ public class DataSchedulerService {
     private final PurchaseConfirmationService purchaseConfirmationService;
     private final FundMarketRegionService fundMarketRegionService;
     private final com.fundanalysis.common.util.RedisCacheService redisCacheService;
+    /** 外部配置（QDII 基金名称关键词等，代码不写死业务数据） */
+    private final FundAnalysisProperties fundAnalysisProperties;
+
+    /**
+     * 构建 QDII/海外基金识别条件。
+     * <p>关键词来自外部配置 fund.analysis.ranking.qdii-fund-name-keywords，
+     * 用于识别需要专用更新的 QDII/海外基金（类型=7 或名称含关键词）。</p>
+     */
+    private QueryWrapper<FundInfoEntity> buildQdiiFundWrapper(boolean selectCodeOnly) {
+        QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
+        wrapper.and(w -> {
+            w.eq("fund_type", 7);
+            for (String keyword : fundAnalysisProperties.getRanking().getQdiiFundNameKeywords()) {
+                w.or().like("fund_name", keyword);
+            }
+        });
+        if (selectCodeOnly) {
+            wrapper.select("fund_code");
+        }
+        return wrapper;
+    }
 
     /** 自选基金服务 - 延迟注入避免循环依赖 */
     private WatchlistService watchlistService;
@@ -98,14 +120,6 @@ public class DataSchedulerService {
     @Autowired
     public void setFundDataService(@Lazy FundDataService fundDataService) {
         this.fundDataService = fundDataService;
-    }
-
-    /** 模拟交易服务 - 延迟注入避免循环依赖 */
-    private SimulationService simulationService;
-
-    @Autowired
-    public void setSimulationService(@Lazy SimulationService simulationService) {
-        this.simulationService = simulationService;
     }
 
     /** QDII估值计算共享线程池（避免每10秒创建/销毁线程池） */
@@ -267,6 +281,15 @@ public class DataSchedulerService {
         log.info("Starting midnight cache clearing... today={}, isTradingDay={}", today, isTradingDay);
 
         try {
+            // 0. 补缺节假日数据（当年 + 次年），仅当缓存缺失时才请求远程 API
+            try {
+                int ensured = tradingDayUtil.ensureHolidayDataAvailable();
+                if (ensured > 0) {
+                    log.info("节假日数据兜底补缺完成: {} 个年份", ensured);
+                }
+            } catch (Exception e) {
+                log.warn("节假日数据补缺失败（不影响运行，回退到静态数据）: {}", e.getMessage());
+            }
             // 1. 如果今天是交易日，清除前一天的实际涨幅数据，让系统显示当天的估值
             //    如果今天不是交易日（周末/节假日），保留上一个交易日的实际涨幅，用户可以查看
             if (isTradingDay) {
@@ -329,10 +352,30 @@ public class DataSchedulerService {
     }
 
     /**
+     * 每年 11 月强制刷新次年节假日数据
+     *
+     * <p>国务院办公厅通常在每年 10-11 月发布次年节假日安排通知。
+     * 本任务在每年 11 月逐日尝试强制刷新次年数据，发布后首次运行即自动生效，
+     * 之后因内存与 Redis 缓存命中而不再重复请求。</p>
+     */
+    @Scheduled(cron = "0 0 4 1-30 11 *")
+    public void refreshNextYearHolidays() {
+        LocalDate now = LocalDate.now();
+        int nextYear = now.getYear() + 1;
+        try {
+            int refreshed = tradingDayUtil.refreshHolidayData(nextYear);
+            log.info("11月节假日数据刷新任务: {}年 刷新结果={}", nextYear, refreshed > 0 ? "成功" : "失败");
+        } catch (Exception e) {
+            log.warn("11月节假日数据刷新失败（不影响运行，回退到静态数据）: {}", e.getMessage());
+        }
+    }
+
+    /**
      * 验证节假日数据完整性
      *
-     * <p>系统启动时检查当前年份的节假日数据是否已配置。
-     * 如果数据缺失，记录警告日志提醒管理员更新。</p>
+     * <p>系统启动时检查当前年份的节假日数据是否已获取。
+     * 节假日数据由 {@code HolidayApiClient} 自动从远程 API 获取，
+     * 若获取失败则回退到内置静态数据。数据缺失时记录警告日志。</p>
      */
     private void validateHolidayData() {
         int currentYear = LocalDate.now().getYear();
@@ -340,9 +383,9 @@ public class DataSchedulerService {
         // 检查当前年份的节假日数据
         if (!tradingDayUtil.isHolidayDataAvailable(currentYear)) {
             log.warn("========================================");
-            log.warn("警告: {}年节假日数据未配置！", currentYear);
-            log.warn("请更新 TradingDayUtil.java 中的节假日数据");
-            log.warn("数据来源: https://www.gov.cn (国务院办公厅)");
+            log.warn("警告: {}年节假日数据获取失败！", currentYear);
+            log.warn("远程 API 不可用且无静态兜底数据");
+            log.warn("数据来源: https://timor.tech (自动获取) / https://www.gov.cn (国务院办公厅)");
             log.warn("========================================");
         } else {
             int holidayCount = tradingDayUtil.getHolidayCount(currentYear);
@@ -354,7 +397,7 @@ public class DataSchedulerService {
         // 检查下一年的节假日数据（提前提醒）
         int nextYear = currentYear + 1;
         if (!tradingDayUtil.isHolidayDataAvailable(nextYear)) {
-            log.info("提示: {}年节假日数据尚未配置，建议在年底前更新", nextYear);
+            log.info("提示: {}年节假日数据尚未获取，将在国务院发布安排后自动刷新", nextYear);
         }
     }
 
@@ -366,6 +409,16 @@ public class DataSchedulerService {
     @PostConstruct
     public void startupAutoRefresh() {
         log.info("Running startup auto-refresh check...");
+
+        // 预热热门基金缓存：rankhandler 冷连接首次请求约 2s，启动时先预热避免首屏白等（非交易日同样需要）
+        CompletableFuture.runAsync(() -> {
+            try {
+                List<FundInfoDto> hot = fundDataService.listHotFunds(20);
+                log.info("Startup preloaded hot funds cache: {} 只", hot == null ? 0 : hot.size());
+            } catch (Exception e) {
+                log.warn("启动预热热门基金缓存失败: {}", e.getMessage());
+            }
+        });
 
         // 验证节假日数据完整性
         validateHolidayData();
@@ -624,18 +677,7 @@ public class DataSchedulerService {
 
             // QDII/海外基金：由 refreshQDIIFunds 专用调度器更新（使用腾讯API，净值日期准确）
             // 这里跳过排行榜API写入的估值数据，避免用 today 作为 nav_date 覆盖实际日期
-            QueryWrapper<FundInfoEntity> qdiiQuery = new QueryWrapper<>();
-            qdiiQuery.and(w -> w.eq("fund_type", 7)
-                            .or().like("fund_name", "QDII")
-                            .or().like("fund_name", "全球")
-                            .or().like("fund_name", "海外")
-                            .or().like("fund_name", "纳斯达克")
-                            .or().like("fund_name", "标普")
-                            .or().like("fund_name", "日经")
-                            .or().like("fund_name", "恒生")
-                            .or().like("fund_name", "中概"))
-                    .select("fund_code");
-            Set<String> qdiiFundCodes = fundInfoMapper.selectList(qdiiQuery).stream()
+            Set<String> qdiiFundCodes = fundInfoMapper.selectList(buildQdiiFundWrapper(true)).stream()
                     .map(FundInfoEntity::getFundCode)
                     .collect(Collectors.toSet());
 
@@ -763,7 +805,8 @@ public class DataSchedulerService {
                     // 之前用 prevNav.getUnitNav() 会导致错误值传播（如货币基金 NAV 异常）
                     entity.setUnitNav(null);
                     entity.setDailyReturn(dailyReturn);
-                    entity.setIsEstimate(navDate.equals(today) ? (isActual ? 0 : 1) : 0);
+                    // 估值时间段（9:25-19:00）内排行榜 API 抓取的一律标记为当日估值数据（is_estimate=1）
+                    entity.setIsEstimate(isEstimate ? 1 : 0);
                     fundNavMapper.insert(entity);
                     inserted.incrementAndGet();
 
@@ -793,7 +836,7 @@ public class DataSchedulerService {
     }
 
     /**
-     * 实际涨幅抓取调度器：每2秒执行一次
+     * 实际涨幅抓取调度器：每30秒执行一次
      * 交易日 9:25-22:00 期间检查是否有基金发布了实际涨幅，有则更新
      */
     @Scheduled(fixedRate = 30000)
@@ -815,7 +858,7 @@ public class DataSchedulerService {
     /**
      * Post-close: fetch actual NAV from East Money and overwrite estimates.
      * For funds that had estimate data today, fetch the actual NAV and replace it.
-     * 由 fetchActualNavScheduler 每5秒调用一次
+     * 由 fetchActualNavScheduler 每30秒调用一次
      */
     // 防止调度器重叠运行
     private final java.util.concurrent.atomic.AtomicBoolean actualNavFetching = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -1312,24 +1355,6 @@ public class DataSchedulerService {
         }
     }
 
-    /**
-     * 每日21:00更新模拟账户持仓
-     * 延迟到21:00执行，等待更多基金实际净值数据发布（19:00-22:00期间陆续发布）
-     */
-    @Scheduled(cron = "0 0 21 * * MON-FRI")
-    public void updateSimulationPositions() {
-        LocalDate today = LocalDate.now();
-        if (!tradingDayUtil.isTradingDay(today)) {
-            return;
-        }
-        try {
-            simulationService.updatePositionsAfterClose();
-            log.info("模拟账户持仓更新完成");
-        } catch (Exception e) {
-            log.error("模拟账户持仓更新失败", e);
-        }
-    }
-
     private void ensureFundInfoExists(String fundCode, String fundName, String fundTypeStr) {
         FundInfoEntity existing = fundInfoMapper.selectOne(
                 new QueryWrapper<FundInfoEntity>().eq("fund_code", fundCode));
@@ -1433,34 +1458,30 @@ public class DataSchedulerService {
 
     /**
      * 后台定时刷新大盘指数数据（每5秒）
-     * 交易时段自动刷新，非交易时段不刷新
-     * 前端直接读取缓存，不需要轮询
+     * 交易时段自动刷新（每5秒真实抓取一次），非交易时段不刷新
+     * 刷新后通过 WebSocket 推送前端，同时清除 Redis 缓存
      */
     @Scheduled(fixedRate = 5000)
     public void refreshMarketIndices() {
+        // 仅在A股盘中交易时段（9:30-11:30, 13:00-15:00）高频刷新，
+        // 午休/收盘后数据不变，避免无意义请求
+        if (tradingDayUtil.getAShareSession() != TradingDayUtil.AShareSession.TRADING) {
+            return;
+        }
         try {
-            eastMoneyAdapter.fetchMarketIndices();
-            // 清除大盘指数 Redis 缓存
-            redisCacheService.delete("market:indices");
-            log.debug("大盘指数数据已刷新");
+            List<Map<String, String>> indices = eastMoneyAdapter.fetchMarketIndices();
+            // 抓取到有效数据才清除缓存并推送；失败时保留旧缓存，避免前端短时空数据
+            if (indices == null || indices.isEmpty()) {
+                log.debug("大盘指数本次抓取为空，保留旧缓存");
+                return;
+            }
+            // 清除大盘指数 Redis 缓存，下一次前端请求读到 adapter 最新数据
+            redisCacheService.delete("market:indices:v2");
+            // 推送 WebSocket 通知，前端收到后立即刷新，实现每5秒实时更新
+            dataUpdateWebSocketHandler.notifyMarketIndexUpdate();
+            log.debug("大盘指数数据已刷新（{} 条）", indices.size());
         } catch (Exception e) {
             log.debug("刷新大盘指数失败: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 后台定时刷新商品期货行情（每5秒）
-     * 交易时段自动刷新，前端直接读取缓存
-     */
-    @Scheduled(fixedRate = 5000)
-    public void refreshCommodities() {
-        try {
-            eastMoneyAdapter.fetchCommodities();
-            // 清除商品期货 Redis 缓存
-            redisCacheService.delete("market:commodities");
-            log.debug("商品期货行情已刷新");
-        } catch (Exception e) {
-            log.debug("刷新商品期货失败: {}", e.getMessage());
         }
     }
 
@@ -1478,20 +1499,15 @@ public class DataSchedulerService {
         try {
             LocalDate today = LocalDate.now();
 
-            // 获取所有QDII/海外基金代码（类型=7 或 名称含QDII/海外关键词）
+            // 获取所有QDII/海外基金代码（类型=7 或 名称含QDII/海外关键词，关键词来自外部配置）
             QueryWrapper<FundInfoEntity> wrapper = new QueryWrapper<>();
             wrapper.eq("status", 1)
-                    .and(w -> w
-                            .eq("fund_type", 7)
-                            .or().like("fund_name", "QDII")
-                            .or().like("fund_name", "全球")
-                            .or().like("fund_name", "海外")
-                            .or().like("fund_name", "纳斯达克")
-                            .or().like("fund_name", "标普")
-                            .or().like("fund_name", "日经")
-                            .or().like("fund_name", "恒生")
-                            .or().like("fund_name", "中概")
-                    )
+                    .and(w -> {
+                        w.eq("fund_type", 7);
+                        for (String keyword : fundAnalysisProperties.getRanking().getQdiiFundNameKeywords()) {
+                            w.or().like("fund_name", keyword);
+                        }
+                    })
                     .select("fund_code");
             List<FundInfoEntity> qdiiFunds = fundInfoMapper.selectList(wrapper);
             if (qdiiFunds.isEmpty()) return;
@@ -1582,7 +1598,8 @@ public class DataSchedulerService {
 
             // 判断美股当前交易时段
             UsSession usSession = tradingDayUtil.getUsSession();
-            boolean isUsActive = usSession == UsSession.PRE_MARKET
+            boolean isUsActive = usSession == UsSession.NIGHT
+                    || usSession == UsSession.PRE_MARKET
                     || usSession == UsSession.REGULAR
                     || usSession == UsSession.AFTER_HOURS;
             List<String> fundsToUpdate;
@@ -1624,9 +1641,10 @@ public class DataSchedulerService {
                         futures.add(qdiiExecutor.submit(() -> {
                             try {
                                 // 基于持仓自主计算估值
-                                // 盘前/盘后时段优先使用盘前报价数据（新浪财经等）
+                                // 盘前/盘后/夜盘时段优先使用盘前报价数据（新浪财经等）
                                 BigDecimal estimateReturn = null;
-                                if (usSession == UsSession.PRE_MARKET || usSession == UsSession.AFTER_HOURS) {
+                                if (usSession == UsSession.PRE_MARKET || usSession == UsSession.AFTER_HOURS
+                                        || usSession == UsSession.NIGHT) {
                                     try {
                                         Map<String, Object> preMarketResult = fundDataService.calculatePreMarketEstimateFromHoldings(fundCode);
                                         Object preMarketReturn = preMarketResult.get("estimateReturn");

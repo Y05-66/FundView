@@ -99,8 +99,8 @@ public class FundController {
                 return ApiResponse.ok(cached);
             }
             PageResult<FundInfoDto> result = fundDataService.listFunds(page, size, fundType, keyword, sortBy, sortOrder);
-            // 交易时段2分钟缓存，非交易时段10分钟
-            redisCacheService.setWithTradingAware(cacheKey, result, 2, TimeUnit.MINUTES);
+            // 交易时段5分钟缓存，非交易时段自动延长（避免频繁冷查询触发多表JOIN排序）
+            redisCacheService.setWithTradingAware(cacheKey, result, 5, TimeUnit.MINUTES);
             return ApiResponse.ok(result);
         }
 
@@ -309,29 +309,56 @@ public class FundController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
             @Parameter(description = "结束日期") @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+
+        // 净值历史接口缓存（交易时段5分钟，非交易时段自动延长）。
+        // 注意：基金净值通常每日更新一次，5分钟级别的缓存不影响用户体验，
+        // 却能避免每次进入详情页重复查库 + 新鲜度判断 + 可能的自动采集。
+        String cacheKey = "fund:" + code + ":nav:" + page + ":" + size
+                + (startDate != null ? ":" + startDate : "")
+                + (endDate != null ? ":" + endDate : "");
+        ApiResponse<PageResult<FundNavDto>> cached = redisCacheService.get(cacheKey,
+                new com.fasterxml.jackson.core.type.TypeReference<ApiResponse<PageResult<FundNavDto>>>() {});
+        if (cached != null) {
+            return cached;
+        }
+
         PageResult<FundNavDto> result = fundDataService.getNavHistory(code, page, size, startDate, endDate);
 
-        // 计算期望的数据量：根据请求的日期范围，按 70% 比例估算交易日数量
-        // 因为周末和法定节假日没有交易数据，所以只需覆盖约 70% 的日历天数
-        LocalDate effectiveStart = startDate != null ? startDate : LocalDate.now().minusYears(5);
-        long expectedDays = java.time.temporal.ChronoUnit.DAYS.between(effectiveStart, endDate != null ? endDate : LocalDate.now());
-        // 最少要求 20 条记录，否则按期望天数的 70% 计算最低要求
-        long minRequired = Math.max(20, expectedDays * 7 / 10);
+        // 按"数据新鲜度"判断是否需要自动采集：
+        // 数据库已存在最近 10 天内的净值记录时直接返回，避免每次点击重复抓取全量历史；
+        // 仅当该基金从未入库或已有数据明显滞后时才触发一次单请求抓取（pingzhongdata，约 0.3s）。
+        FundNavDto latestNav = fundDataService.getLatestNav(code);
+        long staleDays = latestNav == null
+                ? Long.MAX_VALUE
+                : java.time.temporal.ChronoUnit.DAYS.between(latestNav.getNavDate(), LocalDate.now());
 
-        // 当数据量不足时，自动从东方财富采集净值数据
-        if (result.getTotal() < minRequired) {
-            try {
-                // 采集起始日期：如果有指定开始日期则向前多取 5 天作为缓冲，否则默认取最近 5 年
-                LocalDate fetchFrom = startDate != null ? startDate.minusDays(5) : LocalDate.now().minusYears(5);
-                int collected = dataCollectionService.collectFundNav(code, fetchFrom);
-                // 只有实际采集到新数据时才重新查询
-                if (collected > 0) {
-                    result = fundDataService.getNavHistory(code, page, size, startDate, endDate);
+        // 同一基金在 15 分钟内最多做一次同步采集，避免详情页反复点击时每次都卡在外部拉取上。
+        // 即使本次被节流拦下，也直接返回现有数据（异步后台/下次请求会补齐）。
+        if (staleDays > 10) {
+            String throttleKey = "nav-collect-throttle:" + code;
+            boolean canCollect = redisCacheService.setIfAbsent(throttleKey, "1", 15, TimeUnit.MINUTES);
+            if (canCollect) {
+                try {
+                    // 从未采集过则从最近 5 年取；已有数据但滞后则从最新日期增量补齐
+                    LocalDate fetchFrom;
+                    if (latestNav == null) {
+                        fetchFrom = startDate != null ? startDate.minusDays(5) : LocalDate.now().minusYears(5);
+                    } else {
+                        fetchFrom = latestNav.getNavDate().minusDays(5);
+                    }
+                    int collected = dataCollectionService.collectFundNav(code, fetchFrom);
+                    // 只有实际采集到新数据时才重新查询
+                    if (collected > 0) {
+                        result = fundDataService.getNavHistory(code, page, size, startDate, endDate);
+                    }
+                } catch (Exception e) {
+                    log.warn("自动采集净值数据失败 {}: {}", code, e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("自动采集净值数据失败 {}: {}", code, e.getMessage());
             }
         }
+
+        // 采集完成后缓存最终结果
+        redisCacheService.setWithTradingAware(cacheKey, ApiResponse.ok(result), 5, TimeUnit.MINUTES);
         return ApiResponse.ok(result);
     }
 
@@ -381,7 +408,16 @@ public class FundController {
     @GetMapping("/{code}/holding-quotes")
     public ApiResponse<List<Map<String, Object>>> getHoldingsWithQuotes(
             @Parameter(description = "基金代码") @PathVariable String code) {
-        return ApiResponse.ok(fundDataService.getHoldingsWithQuotes(code));
+        // 对外部行情源的调用做短缓存，降低外部数据源压力
+        String cacheKey = "fund:" + code + ":holding-quotes";
+        List<Map<String, Object>> cached = redisCacheService.get(cacheKey,
+                new TypeReference<List<Map<String, Object>>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        List<Map<String, Object>> result = fundDataService.getHoldingsWithQuotes(code);
+        redisCacheService.set(cacheKey, result, 5, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -414,7 +450,16 @@ public class FundController {
     @GetMapping("/{code}/pre-market-estimate")
     public ApiResponse<Map<String, Object>> getPreMarketEstimate(
             @Parameter(description = "基金代码") @PathVariable String code) {
-        return ApiResponse.ok(fundDataService.calculatePreMarketEstimateFromHoldings(code));
+        String cacheKey = "fund:" + code + ":pre-market-estimate";
+        Map<String, Object> cached = redisCacheService.get(cacheKey,
+                new TypeReference<Map<String, Object>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        Map<String, Object> result = fundDataService.calculatePreMarketEstimateFromHoldings(code);
+        // 实时外部API调用较慢，缓存5分钟降低外部数据源压力
+        redisCacheService.set(cacheKey, result, 5, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -429,7 +474,15 @@ public class FundController {
     @GetMapping("/{code}/sparkline")
     public ApiResponse<List<Map<String, Object>>> getSparkline(
             @Parameter(description = "基金代码") @PathVariable String code) {
-        return ApiResponse.ok(fundDataService.getSparklineData(code));
+        String cacheKey = "fund:" + code + ":sparkline";
+        List<Map<String, Object>> cached = redisCacheService.get(cacheKey,
+                new TypeReference<List<Map<String, Object>>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        List<Map<String, Object>> result = fundDataService.getSparklineData(code);
+        redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -446,7 +499,15 @@ public class FundController {
     public ApiResponse<Map<String, Object>> getPercentile(
             @Parameter(description = "基金代码") @PathVariable String code,
             @Parameter(description = "统计天数") @RequestParam(defaultValue = "1095") int days) {
-        return ApiResponse.ok(fundDataService.getPercentile(code, days));
+        String cacheKey = "fund:" + code + ":percentile:" + days;
+        Map<String, Object> cached = redisCacheService.get(cacheKey,
+                new TypeReference<Map<String, Object>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        Map<String, Object> result = fundDataService.getPercentile(code, days);
+        redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -463,7 +524,15 @@ public class FundController {
     public ApiResponse<List<Map<String, Object>>> getSimilarFunds(
             @Parameter(description = "基金代码") @PathVariable String code,
             @Parameter(description = "返回数量") @RequestParam(defaultValue = "5") int limit) {
-        return ApiResponse.ok(fundDataService.getSimilarFunds(code, limit));
+        String cacheKey = "fund:" + code + ":similar:" + limit;
+        List<Map<String, Object>> cached = redisCacheService.get(cacheKey,
+                new TypeReference<List<Map<String, Object>>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        List<Map<String, Object>> result = fundDataService.getSimilarFunds(code, limit);
+        redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -478,7 +547,15 @@ public class FundController {
     public ApiResponse<List<Map<String, Object>>> getDrawdown(
             @Parameter(description = "基金代码") @PathVariable String code,
             @Parameter(description = "统计天数") @RequestParam(defaultValue = "365") int days) {
-        return ApiResponse.ok(fundDataService.getDrawdownData(code, days));
+        String cacheKey = "fund:" + code + ":drawdown:" + days;
+        List<Map<String, Object>> cached = redisCacheService.get(cacheKey,
+                new TypeReference<List<Map<String, Object>>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        List<Map<String, Object>> result = fundDataService.getDrawdownData(code, days);
+        redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -493,7 +570,15 @@ public class FundController {
     public ApiResponse<Map<String, Object>> getBenchmarkComparison(
             @Parameter(description = "基金代码") @PathVariable String code,
             @Parameter(description = "时间周期") @RequestParam(defaultValue = "1m") String period) {
-        return ApiResponse.ok(fundDataService.getBenchmarkComparison(code, period));
+        String cacheKey = "fund:" + code + ":benchmark:" + period;
+        Map<String, Object> cached = redisCacheService.get(cacheKey,
+                new TypeReference<Map<String, Object>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
+        Map<String, Object> result = fundDataService.getBenchmarkComparison(code, period);
+        redisCacheService.set(cacheKey, result, 30, TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     // ========== 风格漂移 ==========

@@ -35,7 +35,7 @@
               <svg viewBox="0 0 160 160">
                 <!-- 背景圆环 -->
                 <circle cx="80" cy="80" r="68" fill="none"
-                  stroke="rgba(255,255,255,0.04)" stroke-width="10"/>
+                  style="stroke: rgba(var(--ink-rgb), 0.04)" stroke-width="10"/>
                 <!-- 进度圆环 -->
                 <circle cx="80" cy="80" r="68" fill="none"
                   stroke="url(#scoreGradient)" stroke-width="10"
@@ -220,7 +220,7 @@ function renderRadar() {
           const score = value[i]
           const color = score >= 80 ? '#22c55e' : score >= 60 ? '#4f8eff' : score >= 40 ? '#eab308' : '#ef4444'
           html += `<div style="display:flex;justify-content:space-between;gap:16px;margin:4px 0;">
-            <span style="color:#8b8b9e;">${d.label}</span>
+            <span style="color:var(--text-secondary);">${d.label}</span>
             <span style="color:${color};font-weight:600;">${score}分</span>
           </div>`
         })
@@ -429,8 +429,8 @@ onUnmounted(() => {
 
 <style scoped>
 .health-score-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --text-primary: #e8e8f0;
   --text-secondary: #8b8b9e;
   --border-color: rgba(255, 255, 255, 0.06);

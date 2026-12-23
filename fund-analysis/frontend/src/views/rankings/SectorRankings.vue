@@ -12,9 +12,6 @@
     <div class="card dark-card top-bar">
       <div class="top-bar-left">
         <h2 class="page-title">板块涨幅排行</h2>
-        <el-tag type="danger" size="small" effect="dark" class="live-tag">
-          <span class="live-dot"></span> 实时
-        </el-tag>
         <span class="update-time" v-if="lastUpdate">更新于 {{ lastUpdate }}</span>
       </div>
       <div class="top-bar-right">
@@ -22,13 +19,6 @@
           <el-radio-button label="concept">概念板块</el-radio-button>
           <el-radio-button label="industry">行业板块</el-radio-button>
         </el-radio-group>
-        <el-switch
-          v-model="autoRefresh"
-          active-text="自动刷新"
-          inactive-text=""
-          size="small"
-          class="auto-switch"
-        />
         <el-button size="small" @click="fetchSectors" :loading="loading" circle>
           <el-icon><Refresh /></el-icon>
         </el-button>
@@ -51,13 +41,16 @@
         >
           <div class="hot-rank" :class="idx < 3 ? 'rank-top' : ''">{{ idx + 1 }}</div>
           <div class="hot-info">
-            <div class="hot-name">{{ sector.name }}</div>
+            <div class="hot-name" :title="sector.name">{{ sector.name }}</div>
             <div class="hot-pct" :class="Number(sector.changePct) >= 0 ? 'text-rise' : 'text-fall'">
               {{ formatChange(sector.changePct) }}
             </div>
           </div>
           <div :ref="el => setSparklineRef(sector.code, el)" class="hot-sparkline"></div>
           <div class="hot-price">{{ sector.price }}</div>
+          <div class="hot-flow" :class="getMoneyColorClass(sector.mainNetInflow)">
+            主力 {{ formatFundFlow(sector.mainNetInflow) }}
+          </div>
         </div>
       </div>
     </div>
@@ -65,7 +58,7 @@
     <!-- Full Sector Table -->
     <div class="card dark-card table-card">
       <el-table
-        :data="sortedSectors"
+        :data="pagedSectors"
         stripe
         v-loading="loading"
         style="width: 100%"
@@ -74,7 +67,7 @@
       >
         <el-table-column type="index" label="排名" width="70" align="center">
           <template #default="{ $index }">
-            <span :class="['rank-badge', $index < 3 ? 'rank-top' : '']">{{ $index + 1 }}</span>
+            <span :class="['rank-badge', $index < 3 ? 'rank-top' : '']">{{ $index + 1 + (pagination.page - 1) * pagination.size }}</span>
           </template>
         </el-table-column>
         <el-table-column prop="name" label="板块名称" min-width="160">
@@ -112,6 +105,18 @@
             <span :class="getColorClass(row.changeAmt)">{{ formatAmt(row.changeAmt) }}</span>
           </template>
         </el-table-column>
+        <el-table-column prop="mainNetInflow" label="主力净流入" width="130" align="right">
+          <template #default="{ row }">
+            <span :class="getMoneyColorClass(row.mainNetInflow)" class="inflow-value" :title="`流入 ${formatWan(row.mainInflow)} · 流出 ${formatWan(row.mainOutflow)}`">
+              {{ formatFundFlow(row.mainNetInflow) }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="turnoverRate" label="换手率" width="90" align="right">
+          <template #default="{ row }">
+            <span class="turnover-value">{{ formatPct(row.turnoverRate) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="涨跌幅" min-width="200">
           <template #default="{ row }">
             <div class="change-bar-wrapper">
@@ -124,6 +129,17 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="pagination-wrapper">
+        <el-pagination
+          v-model:current-page="pagination.page"
+          v-model:page-size="pagination.size"
+          :page-sizes="[50, 100, 200]"
+          :total="sortedSectors.length"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="handlePageSizeChange"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -143,19 +159,15 @@ const lastUpdate = ref('')
 let refreshTimer = null
 let unsubscribeWs = null
 
-const HOT_KEYWORDS = [
-  'CPO', '存储芯片', '半导体', '芯片', '人工智能', 'AI', '机器人',
-  '光伏', '锂电', '算力', '自动驾驶', '低空经济', '消费电子',
-  'GPU', '光模块', 'Sora', 'AIGC', '华为', '新能源', '6G',
-  '量子', '脑机接口', '卫星', '固态电池', '鸿蒙', '信创'
-]
+// 热门板块关键词：从后端配置动态获取（fund.analysis.sector.hot-keywords），不再写死
+const HOT_KEYWORDS = ref([])
 
 const hotSectors = computed(() => {
   return sectors.value
     .filter(s => {
       if (!s.changePct || s.changePct === '-') return false
       const name = s.name.toUpperCase()
-      return HOT_KEYWORDS.some(k => name.includes(k.toUpperCase()))
+      return HOT_KEYWORDS.value.some(k => name.includes(k.toUpperCase()))
     })
     .sort((a, b) => Number(b.changePct) - Number(a.changePct))
     .slice(0, 12)
@@ -172,7 +184,7 @@ function setSparklineRef(code, el) {
 }
 
 async function renderSparklines() {
-  const { default: echarts } = await import('echarts')
+  const { default: echarts } = await import('@/utils/echarts')
 
   for (const sector of hotSectors.value) {
     const container = sparklineRefs[sector.code]
@@ -190,6 +202,17 @@ async function renderSparklines() {
       sparklineCharts[sector.code] = chart
 
       const isUp = data[data.length - 1] >= data[0]
+      const cs = getComputedStyle(document.documentElement)
+      const upColor = cs.getPropertyValue('--up-color').trim() || '#f5484d'
+      const downColor = cs.getPropertyValue('--down-color').trim() || '#00c978'
+      const lineColor = isUp ? upColor : downColor
+
+      const fillFrom = isUp
+        ? upColor === '#f5484d' ? 'rgba(245,72,77,0.3)' : upColor + '4D'
+        : downColor === '#00c978' ? 'rgba(0,201,120,0.3)' : downColor + '4D'
+      const fillTo = isUp
+        ? upColor === '#f5484d' ? 'rgba(245,72,77,0.02)' : upColor + '05'
+        : downColor === '#00c978' ? 'rgba(0,201,120,0.02)' : downColor + '05'
 
       chart.setOption({
         grid: { top: 2, right: 2, bottom: 2, left: 2 },
@@ -202,15 +225,15 @@ async function renderSparklines() {
           symbol: 'none',
           lineStyle: {
             width: 1.5,
-            color: isUp ? '#f5222d' : '#52c41a'
+            color: lineColor
           },
           areaStyle: {
             color: {
               type: 'linear',
               x: 0, y: 0, x2: 0, y2: 1,
               colorStops: [
-                { offset: 0, color: isUp ? 'rgba(245,34,45,0.3)' : 'rgba(82,196,26,0.3)' },
-                { offset: 1, color: isUp ? 'rgba(245,34,45,0.02)' : 'rgba(82,196,26,0.02)' }
+                { offset: 0, color: fillFrom },
+                { offset: 1, color: fillTo }
               ]
             }
           }
@@ -242,6 +265,8 @@ function generateTrendData(sector) {
 }
 
 // 涨跌幅排序状态：'desc'=降序, 'asc'=升序（两态切换）
+const pagination = ref({ page: 1, size: 100 })
+
 const sectorSortOrder = ref('desc')
 
 /**
@@ -250,6 +275,12 @@ const sectorSortOrder = ref('desc')
  */
 function toggleSort() {
   sectorSortOrder.value = sectorSortOrder.value === 'desc' ? 'asc' : 'desc'
+  pagination.value.page = 1
+}
+
+function handlePageSizeChange(newSize) {
+  pagination.value.size = newSize
+  pagination.value.page = 1
 }
 
 // 排序箭头始终激活（板块页面不需要默认态）
@@ -268,6 +299,12 @@ const sortedSectors = computed(() => {
   })
 })
 
+// 分页切片：表格只渲染当前页的行，避免 811 行全量重渲染导致的卡顿
+const pagedSectors = computed(() => {
+  const start = (pagination.value.page - 1) * pagination.value.size
+  return sortedSectors.value.slice(start, start + pagination.value.size)
+})
+
 const maxAbsPct = computed(() => {
   let max = 0
   for (const s of sectors.value) {
@@ -278,15 +315,24 @@ const maxAbsPct = computed(() => {
 })
 
 function isHot(name) {
-  return HOT_KEYWORDS.some(k => name.toUpperCase().includes(k.toUpperCase()))
+  return HOT_KEYWORDS.value.some(k => name.toUpperCase().includes(k.toUpperCase()))
 }
 
 function goToSectorFunds(sectorName) {
-  router.push({ path: '/funds', query: { keyword: sectorName } })
+  router.push({ path: '/sector-funds', query: { name: sectorName, type: sectorType.value } })
 }
 
 function handleTypeChange() {
   fetchSectors()
+}
+
+async function fetchHotKeywords() {
+  try {
+    const res = await api.get('/admin/sectors/hot-keywords')
+    if (Array.isArray(res)) HOT_KEYWORDS.value = res
+  } catch (e) {
+    console.error('Failed to fetch hot keywords:', e)
+  }
 }
 
 async function fetchSectors() {
@@ -294,6 +340,9 @@ async function fetchSectors() {
   try {
     const res = await api.get('/admin/sectors/performance', { params: { type: sectorType.value } })
     sectors.value = res || []
+    // 数据量变化时防止当前页越界（切换板块类型/推送刷新导致行数减少）
+    const maxPage = Math.max(1, Math.ceil(sectors.value.length / pagination.value.size))
+    if (pagination.value.page > maxPage) pagination.value.page = maxPage
     const now = new Date()
     lastUpdate.value = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}`
     // 渲染热门板块迷你走势图
@@ -328,6 +377,39 @@ function formatAmt(val) {
   return (num >= 0 ? '+' : '') + num.toFixed(2)
 }
 
+// 资金字段（腾讯接口单位为万元）格式化为可读文本，自动换算 亿/万
+function formatFundFlow(val) {
+  if (!val || val === '-' || isNaN(Number(val))) return '-'
+  const num = Number(val)
+  const abs = Math.abs(num)
+  const sign = num >= 0 ? '+' : '-'
+  if (abs >= 10000) {
+    return `${sign}${(abs / 10000).toFixed(2)}亿`
+  }
+  return `${sign}${abs.toFixed(0)}万`
+}
+
+// 将万元数值格式化为可读文本（title 提示用）
+function formatWan(val) {
+  if (!val || val === '-' || isNaN(Number(val))) return '-'
+  const num = Number(val)
+  if (Math.abs(num) >= 10000) {
+    return (num / 10000).toFixed(2) + '亿'
+  }
+  return num.toFixed(0) + '万'
+}
+
+function formatPct(val) {
+  if (!val || val === '-') return '-'
+  return Number(val).toFixed(2) + '%'
+}
+
+// 资金流向颜色：净流入红色、净流出绿色（单位可以是 亿/万，取符号判断）
+function getMoneyColorClass(val) {
+  if (val == null || val === '-') return ''
+  return Number(val) >= 0 ? 'text-rise' : 'text-fall'
+}
+
 function getColorClass(val) {
   if (val == null || val === '-') return ''
   return Number(val) >= 0 ? 'text-rise' : 'text-fall'
@@ -339,6 +421,8 @@ function getBarWidth(pct) {
 }
 
 onMounted(() => {
+  // 从后端加载热门板块关键词（外部配置驱动，前端不写死）
+  fetchHotKeywords()
   fetchSectors()
   // 切换板块类型时由 sessionStorage 缓存加速，无需预取
   startAutoRefresh()
@@ -369,11 +453,9 @@ onUnmounted(() => {
 
 <style scoped>
 .sector-rankings-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
-  --text-primary: #e8e8f0;
-  --text-secondary: #8b8b9e;
-  --border-color: rgba(255, 255, 255, 0.06);
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
+  --border-color: var(--border-primary);
 }
 
 /* Top Bar */
@@ -478,8 +560,8 @@ onUnmounted(() => {
 .hot-card {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 10px 12px;
   border-radius: 10px;
   transition: all 0.2s ease;
   cursor: pointer;
@@ -491,34 +573,33 @@ onUnmounted(() => {
   }
 
   &.rise {
-    background: rgba(245, 34, 45, 0.06);
-    border-color: rgba(245, 34, 45, 0.12);
+    background: color-mix(in srgb, var(--up-color, #f5484d) 6%, transparent);
+    border-color: color-mix(in srgb, var(--up-color, #f5484d) 14%, transparent);
   }
 
   &.fall {
-    background: rgba(82, 196, 26, 0.06);
-    border-color: rgba(82, 196, 26, 0.12);
+    background: color-mix(in srgb, var(--down-color, #00c978) 6%, transparent);
+    border-color: color-mix(in srgb, var(--down-color, #00c978) 14%, transparent);
   }
 }
 
 .hot-rank {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  border-radius: 8px;
   font-weight: 700;
   color: var(--text-secondary);
   background: rgba(255, 255, 255, 0.04);
   flex-shrink: 0;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
 }
 
 .hot-rank.rank-top {
-  background: rgba(245, 34, 45, 0.15);
-  color: #f5222d;
+  background: color-mix(in srgb, var(--up-color, #f5484d) 15%, transparent);
+  color: var(--up-color, #f5484d);
 }
 
 .hot-info {
@@ -533,25 +614,33 @@ onUnmounted(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.4;
 }
 
 .hot-pct {
   font-size: 16px;
   font-weight: 700;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
   line-height: 1.2;
 }
 
 .hot-price {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--text-secondary);
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
   flex-shrink: 0;
 }
 
+.hot-flow {
+  font-size: 10px;
+  font-family: var(--font-num);
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
 .hot-sparkline {
-  width: 60px;
-  height: 28px;
+  width: 44px;
+  height: 26px;
   flex-shrink: 0;
 }
 
@@ -593,7 +682,7 @@ onUnmounted(() => {
 }
 
 .price-value {
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
   font-size: 13px;
   color: var(--text-primary);
 }
@@ -601,7 +690,18 @@ onUnmounted(() => {
 .pct-value {
   font-weight: 700;
   font-size: 14px;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
+}
+
+.inflow-value {
+  font-weight: 600;
+  font-family: var(--font-num);
+  cursor: pointer;
+}
+
+.turnover-value {
+  font-family: var(--font-num);
+  color: var(--text-secondary);
 }
 
 /* 排序按钮容器（涨跌幅列头） */
@@ -634,6 +734,12 @@ onUnmounted(() => {
   color: #4f8eff;
 }
 
+.pagination-wrapper {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
 .rank-badge {
   display: inline-flex;
   align-items: center;
@@ -645,12 +751,12 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--text-secondary);
   background: rgba(255, 255, 255, 0.04);
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-num);
 }
 
 .rank-badge.rank-top {
-  background: rgba(245, 34, 45, 0.15);
-  color: #f5222d;
+  background: color-mix(in srgb, var(--up-color, #f5484d) 15%, transparent);
+  color: var(--up-color, #f5484d);
 }
 
 .change-bar-wrapper {
@@ -668,11 +774,11 @@ onUnmounted(() => {
 }
 
 .bar-rise {
-  background: linear-gradient(90deg, #f5222d, #ff7875);
+  background: linear-gradient(90deg, var(--up-color, #f5484d), color-mix(in srgb, var(--up-color, #f5484d) 30%, white));
 }
 
 .bar-fall {
-  background: linear-gradient(90deg, #52c41a, #95de64);
+  background: linear-gradient(90deg, var(--down-color, #00c978), color-mix(in srgb, var(--down-color, #00c978) 30%, white));
 }
 
 /* Responsive */

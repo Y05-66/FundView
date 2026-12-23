@@ -469,9 +469,7 @@ onUnmounted(() => {
 
 <style scoped>
 .alerts-page {
-  --text-primary: #e8e8f0;
-  --text-secondary: #8b8b9e;
-  --border-color: rgba(255, 255, 255, 0.06);
+  --border-color: var(--border-primary);
 }
 
 .card-header {

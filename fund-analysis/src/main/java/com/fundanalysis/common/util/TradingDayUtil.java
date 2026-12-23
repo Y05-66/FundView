@@ -1,15 +1,29 @@
 package com.fundanalysis.common.util;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 交易日判断工具类
@@ -34,20 +48,21 @@ import java.util.Set;
  * </ul>
  *
  * <h3>节假日数据维护说明</h3>
- * <p>节假日数据需要每年更新一次。国务院办公厅通常在每年10-11月发布次年节假日安排。</p>
- * <p><b>更新步骤：</b></p>
- * <ol>
- *   <li>访问国务院官网 <a href="https://www.gov.cn">www.gov.cn</a> 获取最新节假日安排</li>
- *   <li>更新本类中的 {@code HOLIDAYS_YYYY} 集合（法定节假日）</li>
- *   <li>更新本类中的 {@code SPECIAL_HOLIDAYS_YYYY} 集合（调休工作日）</li>
- *   <li>同步更新配置文件 {@code trading-day-holidays.yml} 作为备份参考</li>
- * </ol>
+ * <p>节假日数据由 {@link HolidayApiClient} 从第三方 API 自动获取（timor.tech），
+ * 启动时异步预加载当年和次年数据，每日凌晨定时刷新，另提供管理员手动刷新接口。</p>
+ * <p>本类内置的静态数据（{@code HOLIDAYS_YYYY}、{@code SPECIAL_HOLIDAYS_YYYY}）仅作为
+ * 远程 API 不可用时的降级兜底，正常情况下以动态获取的节假日数据为准。</p>
  *
  * @see com.fundanalysis.infrastructure.dataprovider.TiantianFundDataSourceAdapter 数据源适配器
+ * @see HolidayApiClient 节假日数据远程获取客户端
  */
 @Slf4j
 @Component
 public class TradingDayUtil {
+
+    /** 节假日数据远程获取客户端（动态数据优先，静态数据兜底） */
+    @Autowired
+    private HolidayApiClient holidayApiClient;
 
     // ==================== 节假日数据定义 ====================
 
@@ -68,6 +83,15 @@ public class TradingDayUtil {
      * 这些日期虽然是周末，但社会面正常上班，股市也跟随开市
      */
     private static final Set<LocalDate> SPECIAL_HOLIDAYS_2026 = new HashSet<>();
+
+    /** 2027年中国法定节假日（A股休市日） */
+    private static final Set<LocalDate> HOLIDAYS_2027 = new HashSet<>();
+
+    /**
+     * 2027年调休工作日（周末补班日）
+     * 这些日期虽然是周末，但社会面正常上班，股市也跟随开市
+     */
+    private static final Set<LocalDate> SPECIAL_HOLIDAYS_2027 = new HashSet<>();
 
     static {
         // ==================== 2025年法定节假日 ====================
@@ -176,6 +200,54 @@ public class TradingDayUtil {
         SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 9, 20)); // 周日，中秋节前调休补班
         // 国庆节调休
         SPECIAL_HOLIDAYS_2026.add(LocalDate.of(2026, 10, 10)); // 周六，国庆节后调休补班
+
+        // ==================== 2027年法定节假日 ====================
+        // 元旦：1月1日-3日，共3天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 1, 1));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 1, 2));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 1, 3));
+        // 春节：2月5日-13日，共9天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 5));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 6));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 7));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 8));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 9));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 10));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 11));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 12));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 2, 13));
+        // 清明节：4月3日-5日，共3天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 4, 3));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 4, 4));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 4, 5));
+        // 劳动节：5月1日-5日，共5天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 5, 1));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 5, 2));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 5, 3));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 5, 4));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 5, 5));
+        // 端午节：6月9日，共1天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 6, 9));
+        // 中秋节：9月15日，共1天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 9, 15));
+        // 国庆节：10月1日-7日，共7天
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 1));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 2));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 3));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 4));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 5));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 6));
+        HOLIDAYS_2027.add(LocalDate.of(2027, 10, 7));
+
+        // ==================== 2027年调休工作日（周末补班，股市跟随开市） ====================
+        // 春节调休
+        SPECIAL_HOLIDAYS_2027.add(LocalDate.of(2027, 1, 31)); // 周日，春节前调休补班
+        SPECIAL_HOLIDAYS_2027.add(LocalDate.of(2027, 2, 14)); // 周日，春节后调休补班
+        // 劳动节调休
+        SPECIAL_HOLIDAYS_2027.add(LocalDate.of(2027, 5, 8)); // 周六，劳动节后调休补班
+        // 国庆节调休
+        SPECIAL_HOLIDAYS_2027.add(LocalDate.of(2027, 9, 26)); // 周日，国庆节前调休补班
+        SPECIAL_HOLIDAYS_2027.add(LocalDate.of(2027, 10, 9)); // 周六，国庆节后调休补班
     }
 
     /**
@@ -210,22 +282,32 @@ public class TradingDayUtil {
     /**
      * 判断指定日期是否为法定节假日
      *
-     * <p>仅支持2025年和2026年的节假日数据，其他年份返回 false。
-     * 节假日数据来源：国务院办公厅每年发布的节假日安排通知。</p>
+     * <p>优先使用动态获取的节假日数据（{@link HolidayApiClient}），
+     * 动态数据缺失该年份时回退到内置静态数据兜底。
+     * 节假日数据来源：timor.tech API / 国务院办公厅每年发布的节假日安排通知。</p>
      *
      * @param date 要判断的日期
      * @return true 表示是法定节假日（股市休市），false 表示不是
      */
     private boolean isHoliday(LocalDate date) {
-        if (date.getYear() == 2025) {
-            return HOLIDAYS_2025.contains(date);
-        } else if (date.getYear() == 2026) {
-            return HOLIDAYS_2026.contains(date);
+        int year = date.getYear();
+
+        // 动态数据优先（仅查缓存，不阻塞网络）
+        HolidayApiClient.YearHolidayData dynamicData = getDynamicHolidayData(year);
+        if (dynamicData != null) {
+            return dynamicData.getHolidays().contains(date);
         }
-        // 2027年及以后的节假日数据需要手动添加
-        // TODO: 在2026年底前添加2027年节假日数据
-        if (date.getYear() >= 2027 && date.getMonthValue() == 1 && date.getDayOfMonth() == 1) {
-            log.warn("警告: {}年节假日数据尚未配置，节假日判断可能不准确", date.getYear());
+
+        // 静态数据兜底
+        if (year == 2025) {
+            return HOLIDAYS_2025.contains(date);
+        } else if (year == 2026) {
+            return HOLIDAYS_2026.contains(date);
+        } else if (year == 2027) {
+            return HOLIDAYS_2027.contains(date);
+        }
+        if (year >= 2028 && date.getMonthValue() == 1 && date.getDayOfMonth() == 1) {
+            log.warn("警告: {}年节假日数据尚未获取成功，节假日判断可能不准确", year);
         }
         return false;
     }
@@ -240,12 +322,68 @@ public class TradingDayUtil {
      * @return true 表示是调休工作日（股市跟随开市），false 表示不是
      */
     private boolean isSpecialWorkingDay(LocalDate date) {
-        if (date.getYear() == 2025) {
+        int year = date.getYear();
+
+        // 动态数据优先（仅查缓存，不阻塞网络）
+        HolidayApiClient.YearHolidayData dynamicData = getDynamicHolidayData(year);
+        if (dynamicData != null) {
+            return dynamicData.getSpecialWorkingDays().contains(date);
+        }
+
+        // 静态数据兜底
+        if (year == 2025) {
             return SPECIAL_HOLIDAYS_2025.contains(date);
-        } else if (date.getYear() == 2026) {
+        } else if (year == 2026) {
             return SPECIAL_HOLIDAYS_2026.contains(date);
+        } else if (year == 2027) {
+            return SPECIAL_HOLIDAYS_2027.contains(date);
         }
         return false;
+    }
+
+    /**
+     * 获取指定年份的动态节假日数据（仅查缓存，不触发网络请求）
+     *
+     * @param year 年份
+     * @return 动态节假日数据，未命中缓存返回 null
+     */
+    private HolidayApiClient.YearHolidayData getDynamicHolidayData(int year) {
+        if (holidayApiClient == null) {
+            return null;
+        }
+        try {
+            return holidayApiClient.getCachedYearData(year);
+        } catch (Exception e) {
+            log.warn("读取动态节假日数据异常(年份={}): {}", year, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * 获取指定年份完整的节假日与调休工作日数据（供前端公开接口返回）
+     *
+     * <p>动态获取的数据优先；动态数据缺失该年份时，合并内置静态数据兜底，保证前端总是能获得完整数据。</p>
+     *
+     * @param year 年份
+     * @return 合并后的年度节假日数据，静态数据也缺失时返回空集合数据（不含 null）
+     */
+    public HolidayApiClient.YearHolidayData getYearHolidayData(int year) {
+        HolidayApiClient.YearHolidayData dynamicData = getDynamicHolidayData(year);
+        Set<LocalDate> holidays = dynamicData != null ? dynamicData.getHolidays() : new HashSet<>();
+        Set<LocalDate> specialWorkingDays = dynamicData != null ? dynamicData.getSpecialWorkingDays() : new HashSet<>();
+        if (dynamicData == null) {
+            if (year == 2025) {
+                holidays = HOLIDAYS_2025;
+                specialWorkingDays = SPECIAL_HOLIDAYS_2025;
+            } else if (year == 2026) {
+                holidays = HOLIDAYS_2026;
+                specialWorkingDays = SPECIAL_HOLIDAYS_2026;
+            } else if (year == 2027) {
+                holidays = HOLIDAYS_2027;
+                specialWorkingDays = SPECIAL_HOLIDAYS_2027;
+            }
+        }
+        return new HolidayApiClient.YearHolidayData(year, new HashSet<>(holidays), new HashSet<>(specialWorkingDays));
     }
 
     /**
@@ -444,10 +582,16 @@ public class TradingDayUtil {
      * @return true 表示该年份的节假日数据已配置，false 表示未配置
      */
     public boolean isHolidayDataAvailable(int year) {
+        // 动态数据可用则该年份视为已配置
+        if (getDynamicHolidayData(year) != null) {
+            return true;
+        }
         if (year == 2025) {
             return !HOLIDAYS_2025.isEmpty();
         } else if (year == 2026) {
             return !HOLIDAYS_2026.isEmpty();
+        } else if (year == 2027) {
+            return !HOLIDAYS_2027.isEmpty();
         }
         return false;
     }
@@ -459,10 +603,16 @@ public class TradingDayUtil {
      * @return 节假日天数，如果该年份未配置则返回 0
      */
     public int getHolidayCount(int year) {
+        HolidayApiClient.YearHolidayData dynamicData = getDynamicHolidayData(year);
+        if (dynamicData != null) {
+            return dynamicData.getHolidayCount();
+        }
         if (year == 2025) {
             return HOLIDAYS_2025.size();
         } else if (year == 2026) {
             return HOLIDAYS_2026.size();
+        } else if (year == 2027) {
+            return HOLIDAYS_2027.size();
         }
         return 0;
     }
@@ -474,12 +624,59 @@ public class TradingDayUtil {
      * @return 调休工作日天数，如果该年份未配置则返回 0
      */
     public int getSpecialWorkingDayCount(int year) {
+        HolidayApiClient.YearHolidayData dynamicData = getDynamicHolidayData(year);
+        if (dynamicData != null) {
+            return dynamicData.getSpecialWorkingDayCount();
+        }
         if (year == 2025) {
             return SPECIAL_HOLIDAYS_2025.size();
         } else if (year == 2026) {
             return SPECIAL_HOLIDAYS_2026.size();
+        } else if (year == 2027) {
+            return SPECIAL_HOLIDAYS_2027.size();
         }
         return 0;
+    }
+
+    /**
+     * 手动触发节假日数据刷新（当年和次年）
+     *
+     * <p>由管理员接口调用，在国务院发布最新节假日安排后立即更新动态数据。
+     * 刷新失败时不影响静态兜底数据，系统仍可正常运行。</p>
+     *
+     * @param years 可选年份列表，为空时刷新当年及次年
+     * @return 成功刷新的年份数量
+     */
+    public int refreshHolidayData(int... years) {
+        if (holidayApiClient == null) {
+            log.warn("节假日远程客户端未初始化，跳过刷新");
+            return 0;
+        }
+        return holidayApiClient.refresh(years);
+    }
+
+    /**
+     * 补缺当前及次年的节假日数据
+     *
+     * <p>仅当缓存缺失时才从远程 API 获取（不强制刷新）。
+     * 由每日凌晨定时任务调用，作为启动预加载失败的兜底，避免每天重复请求第三方 API。</p>
+     *
+     * @return 本次补缺成功的年份数量
+     */
+    public int ensureHolidayDataAvailable() {
+        if (holidayApiClient == null) {
+            log.warn("节假日远程客户端未初始化，跳过补缺");
+            return 0;
+        }
+        int success = 0;
+        int currentYear = LocalDate.now().getYear();
+        if (holidayApiClient.getYearData(currentYear) != null) {
+            success++;
+        }
+        if (holidayApiClient.getYearData(currentYear + 1) != null) {
+            success++;
+        }
+        return success;
     }
 
     // ==================== 美股交易时段判断 ====================
@@ -489,8 +686,19 @@ public class TradingDayUtil {
 
     /**
      * 美股交易时段枚举
+     *
+     * <p>纳斯达克 23/5 连续交易时段（SEC 已批准，2026 年实施，东部时间）：</p>
+     * <ul>
+     *   <li>夜盘：21:00-次日 4:00 ET（周日晚开启，周一至周四晚延续，周五/周六晚无夜盘）</li>
+     *   <li>盘前：4:00-9:30 ET</li>
+     *   <li>盘中：9:30-16:00 ET</li>
+     *   <li>盘后：16:00-20:00 ET</li>
+     *   <li>休市：20:00-21:00 ET 交易间歇、20:00 后周五晚、周六全天、周日 21:00 前</li>
+     * </ul>
      */
     public enum UsSession {
+        /** 夜盘交易 21:00-次日4:00 ET（周日至周四晚） */
+        NIGHT("夜盘"),
         /** 盘前交易 4:00-9:30 ET */
         PRE_MARKET("盘前"),
         /** 盘中交易 9:30-16:00 ET */
@@ -514,12 +722,13 @@ public class TradingDayUtil {
     /**
      * 获取当前美股交易时段
      *
-     * <p>美股交易时段（东部时间）：</p>
+     * <p>纳斯达克 23/5 连续交易时段（东部时间）：</p>
      * <ul>
+     *   <li>夜盘：21:00-次日 4:00 ET（周日晚开启，周一至周四晚延续，周五/周六晚无夜盘）</li>
      *   <li>盘前：4:00-9:30 ET</li>
      *   <li>盘中：9:30-16:00 ET</li>
      *   <li>盘后：16:00-20:00 ET</li>
-     *   <li>休市：20:00-次日4:00 ET 及周末</li>
+     *   <li>休市：20:00-21:00 ET 交易间歇、20:00 后周五晚、周六全天、周日 21:00 前</li>
      * </ul>
      *
      * @return 当前美股交易时段枚举值
@@ -528,18 +737,34 @@ public class TradingDayUtil {
         ZonedDateTime now = ZonedDateTime.now(US_EASTERN);
         DayOfWeek dayOfWeek = now.getDayOfWeek();
 
-        // 周末休市
-        if (dayOfWeek == DayOfWeek.SATURDAY || dayOfWeek == DayOfWeek.SUNDAY) {
-            return UsSession.CLOSED;
-        }
-
-        // 美股节假日休市
+        // 美股节假日休市（含夜盘）
         if (isUsHoliday(now.toLocalDate())) {
             return UsSession.CLOSED;
         }
 
         LocalTime time = now.toLocalTime();
         int timeNum = time.getHour() * 100 + time.getMinute();
+
+        // 周六全天休市
+        if (dayOfWeek == DayOfWeek.SATURDAY) {
+            return UsSession.CLOSED;
+        }
+
+        // 周日：21:00-24:00 开启本周夜盘，其余休市
+        if (dayOfWeek == DayOfWeek.SUNDAY) {
+            return timeNum >= 2100 ? UsSession.NIGHT : UsSession.CLOSED;
+        }
+
+        // 周五：20:00 后休市（周五/周六晚无夜盘）
+        if (dayOfWeek == DayOfWeek.FRIDAY && timeNum >= 2000) {
+            return UsSession.CLOSED;
+        }
+
+        // 夜盘时段：周一至周五 0:00-4:00（延续前一日夜盘），周一至周四 21:00-24:00
+        boolean isNight = timeNum < 400 || (dayOfWeek != DayOfWeek.FRIDAY && timeNum >= 2100);
+        if (isNight) {
+            return UsSession.NIGHT;
+        }
 
         // 盘前：4:00-9:30 ET
         if (timeNum >= 400 && timeNum < 930) {
@@ -553,7 +778,7 @@ public class TradingDayUtil {
         if (timeNum >= 1600 && timeNum < 2000) {
             return UsSession.AFTER_HOURS;
         }
-        // 其他时间休市
+        // 20:00-21:00 ET 交易间歇休市
         return UsSession.CLOSED;
     }
 
@@ -585,13 +810,14 @@ public class TradingDayUtil {
     }
 
     /**
-     * 判断当前美股是否处于交易状态（盘前/盘中/盘后任意时段）
+     * 判断当前美股是否处于交易状态（夜盘/盘前/盘中/盘后任意时段）
      *
      * @return true 表示美股当前有交易活动
      */
     public boolean isUsMarketActive() {
         UsSession session = getUsSession();
-        return session == UsSession.PRE_MARKET
+        return session == UsSession.NIGHT
+                || session == UsSession.PRE_MARKET
                 || session == UsSession.REGULAR
                 || session == UsSession.AFTER_HOURS;
     }

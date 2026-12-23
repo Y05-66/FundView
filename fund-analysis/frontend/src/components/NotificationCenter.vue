@@ -1,3 +1,17 @@
+<!--
+  消息通知中心组件
+
+  功能：
+  - 顶栏铃铛入口，点击弹出通知面板
+  - 未读数徽标（badge）展示
+  - 普通通知：监听 WebSocket 全局数据更新事件生成
+  - 预警通知：登录后加载后端预警触发日志（最多20条）
+  - 单条标记已读 / 全部已读 / 清空消息
+  - 消息类型图标映射（涨跌/预警/信息/成功）
+
+  使用方式：
+  <NotificationCenter />
+-->
 <template>
   <div class="notification-center">
     <el-popover placement="bottom-end" :width="360" trigger="click">
@@ -56,14 +70,20 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Bell, TrendCharts, Warning, InfoFilled, SuccessFilled } from '@element-plus/icons-vue'
 import { getAlertLogs } from '@/api/fund'
 
+// ========== 状态 ==========
+// 通知列表（新消息插入头部，最多保留50条）
 const notifications = ref([])
+// WebSocket 取消订阅函数引用，卸载时清理
 let unsubscribeWs = null
+// 组件挂载标记，防止异步回调在卸载后仍更新状态
 let isMounted = true
 
+// 未读通知数量（驱动顶栏 badge 显示）
 const unreadCount = computed(() => {
   return notifications.value.filter(n => !n.read).length
 })
 
+// 根据通知类型返回对应的图标组件（未知类型回退到铃铛）
 function getIcon(type) {
   const iconMap = {
     rise: TrendCharts,
@@ -75,6 +95,7 @@ function getIcon(type) {
   return iconMap[type] || Bell
 }
 
+// 相对时间格式化：刚刚 / N分钟前 / N小时前 / 月-日 时:分
 function formatTime(time) {
   if (!time) return ''
   const date = new Date(time)
@@ -87,20 +108,22 @@ function formatTime(time) {
   return `${date.getMonth() + 1}/${date.getDate()} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
+// 点击单条通知：标记为已读（可扩展为按类型跳转对应页面）
 function handleNotification(notification) {
   notification.read = true
-  // 可以根据类型跳转到对应页面
 }
 
+// 全部标记为已读
 function markAllRead() {
   notifications.value.forEach(n => { n.read = true })
 }
 
+// 清空全部通知
 function clearAll() {
   notifications.value = []
 }
 
-// 添加通知
+// 添加通知：插入列表头部，超过50条时截断最旧的通知
 function addNotification(notification) {
   notifications.value.unshift({
     id: Date.now(),
@@ -109,13 +132,12 @@ function addNotification(notification) {
     ...notification
   })
 
-  // 最多保留50条
   if (notifications.value.length > 50) {
     notifications.value = notifications.value.slice(0, 50)
   }
 }
 
-// 监听WebSocket数据更新
+// 监听WebSocket数据更新，将各类更新事件转为通知消息
 function setupWebSocketListener() {
   // 动态导入避免循环依赖
   import('@/utils/websocket').then(({ default: ws }) => {
@@ -125,6 +147,7 @@ function setupWebSocketListener() {
       let message = ''
       let type = 'info'
 
+      // 按更新类型映射为中文提示文案
       switch (updateType) {
         case 'fund_list':
           message = '基金列表数据已更新'
@@ -172,18 +195,22 @@ async function loadAlertLogs() {
 }
 
 onMounted(() => {
+  // 注册 WebSocket 数据更新监听
   setupWebSocketListener()
+  // 登录用户加载历史预警记录
   loadAlertLogs()
 })
 
 onUnmounted(() => {
+  // 卸载标记置位，避免异步回调更新已销毁的组件状态
   isMounted = false
+  // 取消 WebSocket 订阅，防止内存泄漏
   if (unsubscribeWs) {
     unsubscribeWs()
   }
 })
 
-// 暴露方法供外部调用
+// 暴露方法供外部组件（如 Alerts 页）主动推送消息
 defineExpose({
   addNotification
 })
@@ -258,13 +285,13 @@ defineExpose({
 }
 
 .notification-icon.type-rise {
-  background: rgba(245, 34, 45, 0.1);
-  color: #f5222d;
+  background: rgba(var(--up-rgb, 245,72,77), 0.1);
+  color: var(--up-color, #f5484d);
 }
 
 .notification-icon.type-fall {
-  background: rgba(82, 196, 26, 0.1);
-  color: #52c41a;
+  background: rgba(var(--down-rgb, 0,201,120), 0.1);
+  color: var(--down-color, #00c978);
 }
 
 .notification-icon.type-warning {
@@ -278,8 +305,8 @@ defineExpose({
 }
 
 .notification-icon.type-success {
-  background: rgba(82, 196, 26, 0.1);
-  color: #52c41a;
+  background: rgba(var(--down-rgb, 0,201,120), 0.1);
+  color: var(--down-color, #00c978);
 }
 
 .notification-content {

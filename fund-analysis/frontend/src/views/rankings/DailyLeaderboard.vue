@@ -14,10 +14,7 @@
         <div class="header-left">
           <h3>涨幅排行</h3>
           <span v-if="dataDate" class="data-date-tag">{{ dataDate }}</span>
-          <div class="refresh-info">
-            <el-icon class="refresh-icon" :class="{ spinning: refreshing }"><Refresh /></el-icon>
-            <span class="refresh-text">{{ refreshCountdown }}s 后自动刷新</span>
-          </div>
+          <span v-if="estimateMode" class="estimate-mode-tag">盘中估值 · 19:00 后更新实际净值</span>
         </div>
         <div class="header-right">
           <!-- Sort Direction Toggle -->
@@ -39,10 +36,7 @@
           </div>
           <el-select v-model="fundType" @change="onFilterChange" placeholder="全部类型" clearable size="small" style="width: 110px">
             <el-option label="全部" :value="null" />
-            <el-option label="股票型" :value="1" />
-            <el-option label="混合型" :value="2" />
-            <el-option label="债券型" :value="3" />
-            <el-option label="QDII" :value="7" />
+            <el-option v-for="cat in sharedFundTypes" :key="cat.code" :label="cat.name" :value="cat.code" />
           </el-select>
           <el-button size="small" circle @click="manualRefresh" :loading="refreshing" class="refresh-btn">
             <el-icon><Refresh /></el-icon>
@@ -122,9 +116,10 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { getRankings } from '@/api/fund'
-import { getBeijingTime, getLastTradingDay } from '@/utils/tradingDay'
+import { getBeijingTime, getLastTradingDay, initTradingDay, holidayDataReady } from '@/utils/tradingDay'
 import { invalidateCacheByPrefix } from '@/utils/cache'
 import { Refresh, Top, Bottom, DataLine, ArrowDown, ArrowUp } from '@element-plus/icons-vue'
+import { loadFundTypes, fundTypes as sharedFundTypes } from '@/utils/fundTypes'
 
 const router = useRouter()
 
@@ -140,6 +135,8 @@ const totalCount = ref(0)
 const pageSize = 10
 const refreshCountdown = ref(30)
 const expanded = ref(false) // 是否展开状态
+/** 是否为盘中估值口径（19:00 前显示当日估值涨幅，实际净值入库后自动切换） */
+const estimateMode = ref(false)
 
 // 显示的列表（收起时只显示前10条）
 const displayList = computed(() => {
@@ -147,11 +144,26 @@ const displayList = computed(() => {
 })
 
 /**
- * 数据日期：涨幅榜只显示实际涨幅，显示实际数据对应的日期
+ * 数据日期：以后端返回记录中出现最多的数据日期为准（收盘后显示今日实际涨幅日，
+ * 盘中/非交易日自动回退上一交易日），无数据时兜底取本地计算的上一交易日
+ * （节假日数据动态加载，就绪后自动重算）
  */
 const dataDate = computed(() => {
-  const now = getBeijingTime()
-  return getLastTradingDay(now)
+  if (allList.value.length === 0) {
+    // 读取就绪标志建立响应式依赖，节假日数据加载完成后自动重新计算
+    holidayDataReady.value
+    return getLastTradingDay(getBeijingTime())
+  }
+  const countMap = {}
+  for (const item of allList.value) {
+    if (item.dataDate) countMap[item.dataDate] = (countMap[item.dataDate] || 0) + 1
+  }
+  const mainDate = Object.keys(countMap).reduce((a, b) => countMap[a] >= countMap[b] ? a : b, '')
+  if (!mainDate || !/^\d{4}-\d{2}-\d{2}$/.test(mainDate)) {
+    return getLastTradingDay(getBeijingTime())
+  }
+  const parts = mainDate.split('-')
+  return `${Number(parts[1])}月${Number(parts[2])}日`
 })
 
 // Timers
@@ -202,6 +214,7 @@ async function fetchRanking(page, size, append = false) {
       // 重置数据
       allList.value = records
       expanded.value = false
+      estimateMode.value = records.length > 0 && records[0].isEstimate === true
     }
   } catch (e) {
     console.error('Failed to fetch leaderboard', e)
@@ -275,6 +288,8 @@ function stopAutoRefresh() {
 
 // 生命周期
 onMounted(() => {
+  initTradingDay()
+  loadFundTypes()
   fetchRanking(1, pageSize)
   startAutoRefresh()
 })
@@ -306,6 +321,16 @@ onUnmounted(() => {
   background: var(--border-primary, var(--tint-04));
   padding: 2px 8px;
   border-radius: 4px;
+}
+
+.estimate-mode-tag {
+  font-size: 11px;
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.4);
+  padding: 1px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 
 .refresh-info {
@@ -554,11 +579,11 @@ onUnmounted(() => {
 
 /* Color Classes */
 .text-rise {
-  color: #f5222d !important;
+  color: var(--up-color) !important;
 }
 
 .text-fall {
-  color: #52c41a !important;
+  color: var(--down-color) !important;
 }
 
 /* Responsive */

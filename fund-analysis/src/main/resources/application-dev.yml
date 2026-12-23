@@ -63,3 +63,27 @@ ai:
     3. 对于风险相关问题，提醒用户投资有风险
     4. 回答简洁明了，使用 markdown 格式
     5. 如果用户问到具体基金，尽量结合该基金的实际数据分析
+  # AI 选基配置
+  fund-picks:
+    # 候选池基金数量上限（按净资产排序取前 N）
+    pool-size: 300
+    # 每只基金取用的净值样本数（约 260 个交易日 = 1 年）
+    history-limit: 260
+    # 参与计算所需的最少净值样本数
+    min-history: 200
+    # 发送给 AI 分析的候选数量
+    ai-top-n: 40
+    # 最终推荐的基金数量
+    result-top-n: 10
+    # 结果缓存时间（分钟）
+    cache-minutes: 30
+    # 上涨潜力综合评分权重（收益动量/均线趋势/板块热点）
+    return-weight: 0.5
+    trend-weight: 0.25
+    sector-weight: 0.25
+    # 取用的热门概念/行业板块数量（按当日涨幅榜前 N）
+    hot-sector-top-n: 10
+    # 是否向 AI 注入财经快讯作为消息面数据（东方财富 7x24 快讯）
+    news-enabled: true
+    # 注入 AI 的财经快讯条数
+    news-top-n: 15

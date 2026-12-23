@@ -17,9 +17,12 @@ import javax.crypto.SecretKey;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * AI 聊天 WebSocket 处理器
@@ -44,10 +47,21 @@ public class AiWebSocketHandler extends TextWebSocketHandler {
 
     /**
      * 有界线程池，用于异步处理 AI 聊天请求
-     * <p>使用固定大小线程池（20线程）替代无界线程创建（new Thread()），
-     * 防止并发用户过多时线程耗尽导致 OOM。超出容量的请求会在队列中等待。</p>
+     * <p>核心线程20、最大线程50，等待队列容量200。
+     * 超出容量的任务将被拒绝并立即返回错误，防止高并发下任务无限堆积导致 OOM。</p>
      */
-    private final ExecutorService chatExecutor = Executors.newFixedThreadPool(20);
+    private final ExecutorService chatExecutor = new ThreadPoolExecutor(
+            20, 50, 60L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(200),
+            // 命名线程工厂
+            r -> {
+                Thread t = new Thread(r, "ai-chat-worker");
+                t.setDaemon(true);
+                return t;
+            },
+            // 拒绝策略：提交失败时返回错误提示，避免批量失败时占用 WebSocket 线程
+            new ThreadPoolExecutor.AbortPolicy()
+    );
 
     @jakarta.annotation.PreDestroy
     public void destroy() {
@@ -129,36 +143,42 @@ public class AiWebSocketHandler extends TextWebSocketHandler {
      */
     private void handleChatMessage(WebSocketSession session, Long userId, String message, String sessionId) {
         // 使用有界线程池异步处理，不阻塞 WebSocket 线程
-        chatExecutor.submit(() -> {
-            try {
-                aiService.chatStream(userId, message, sessionId,
-                        // onToken
-                        token -> {
-                            try {
-                                sendMessage(session, Map.of("type", "token", "content", token));
-                            } catch (Exception e) {
-                                log.warn("WebSocket 发送 token 失败", e);
+        try {
+            chatExecutor.submit(() -> {
+                try {
+                    aiService.chatStream(userId, message, sessionId,
+                            // onToken
+                            token -> {
+                                try {
+                                    sendMessage(session, Map.of("type", "token", "content", token));
+                                } catch (Exception e) {
+                                    log.warn("WebSocket 发送 token 失败", e);
+                                }
+                            },
+                            // onComplete
+                            () -> {
+                                try {
+                                    sendMessage(session, Map.of("type", "done"));
+                                } catch (Exception e) {
+                                    log.warn("WebSocket 发送 done 失败", e);
+                                }
+                            },
+                            // onError
+                            error -> {
+                                log.error("AI 流式处理失败", error);
+                                sendError(session, "AI 服务暂时不可用，请稍后再试");
                             }
-                        },
-                        // onComplete
-                        () -> {
-                            try {
-                                sendMessage(session, Map.of("type", "done"));
-                            } catch (Exception e) {
-                                log.warn("WebSocket 发送 done 失败", e);
-                            }
-                        },
-                        // onError
-                        error -> {
-                            log.error("AI 流式处理失败", error);
-                            sendError(session, "AI 服务暂时不可用，请稍后再试");
-                        }
-                );
-            } catch (Exception e) {
-                log.error("AI 聊天处理异常", e);
-                sendError(session, "处理消息时出错");
-            }
-        });
+                    );
+                } catch (Exception e) {
+                    log.error("AI 聊天处理异常", e);
+                    sendError(session, "处理消息时出错");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // 线程池已满：明确拒绝，避免请求无限排队
+            log.warn("AI 聊天请求被拒绝（线程池繁忙）: sessionId={}", session.getId());
+            sendError(session, "请求过于频繁，请稍后再试");
+        }
     }
 
     @Override

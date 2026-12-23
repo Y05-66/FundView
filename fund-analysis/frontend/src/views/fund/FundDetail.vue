@@ -46,7 +46,8 @@
       <!-- 概览 Tab -->
       <div v-show="activeTab === 'overview'">
 
-      <!-- Real-time Estimate Banner -->
+      <!-- Real-time Estimate Banner
+           提示：自动更新数据已隐藏（仅后台运行），保留 fetchEstimate 供买入/定投等业务逻辑使用。
       <div class="estimate-banner" v-if="estimate && estimate.dailyReturn">
         <div class="estimate-status">
           <span v-if="preMarketEstimate && preMarketEstimate.sessionType === 'PRE_MARKET'" class="status-badge pre-market">美股盘前估值</span>
@@ -74,6 +75,7 @@
           </div>
         </div>
       </div>
+      -->
 
       <!-- 基本信息骨架屏 -->
       <SkeletonLoader v-if="!infoLoaded" type="card" :rows="4" :line-widths="['40%', '60%', '50%', '70%']" />
@@ -174,7 +176,7 @@
               <div class="score-ring">
                 <svg viewBox="0 0 120 120">
                   <!-- 背景圆环 -->
-                  <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="8"/>
+                  <circle cx="60" cy="60" r="50" fill="none" style="stroke: rgba(var(--ink-rgb), 0.04)" stroke-width="8"/>
                   <!-- 进度圆环 -->
                   <circle cx="60" cy="60" r="50" fill="none" stroke="url(#scoreGrad)" stroke-width="8"
                     stroke-linecap="round"
@@ -369,7 +371,7 @@
           <el-icon class="is-loading" :size="20"><Loading /></el-icon>
           <span class="loading-text">{{ dailyFetching ? '正在获取历史数据...' : '加载中...' }}</span>
         </div>
-        <el-table v-else :data="dailyReturns" stripe style="width: 100%" max-height="400" class="daily-table">
+        <el-table v-else ref="dailyTable" :data="dailyPaged" stripe style="width: 100%" max-height="400" class="daily-table">
           <el-table-column label="日期" width="100" align="center">
             <template #default="{ row }">
               <span class="date-cell">{{ row.navDate }}</span>
@@ -398,6 +400,15 @@
             </template>
           </el-table-column>
         </el-table>
+        <div v-if="!dailyLoading && !dailyFetching && dailyReturns.length > 0" class="daily-pagination">
+          <el-pagination
+            v-model:current-page="dailyPage"
+            :page-size="dailyPageSize"
+            :total="dailyReturns.length"
+            layout="total, prev, pager, next"
+            small
+          />
+        </div>
         <el-empty v-if="!dailyLoading && !dailyFetching && dailyReturns.length === 0" description="暂无涨跌数据" />
       </div>
 
@@ -467,17 +478,17 @@
       <!-- Holdings -->
       <div class="card dark-card" v-if="holdingsLoaded">
         <div class="card-header">
-          <h3>持仓股票 <span class="holdings-count">Top 20</span></h3>
+          <h3>持仓股票 <span class="holdings-count">Top 10</span></h3>
           <el-button size="small" @click="fetchHoldings" :loading="holdingsLoading" class="refresh-btn">
             <el-icon><Refresh /></el-icon> 刷新
           </el-button>
         </div>
         <div v-loading="holdingsLoading" class="holdings-grid">
-          <div v-for="(row, index) in holdings" :key="row.stockCode"
+          <div v-for="(row, index) in topHoldings" :key="row.stockCode"
                :class="['holding-card', index < 3 ? 'holding-top' : '']">
             <div class="holding-header-row">
               <span :class="['holding-rank', index < 3 ? 'rank-top' : '']">{{ index + 1 }}</span>
-              <img :src="getStockLogoUrl(row.stockCode)" class="stock-logo" loading="lazy" @error="e => { e.target.onerror=null; e.target.src=getStockFallbackLogo(row.stockName) }" />
+              <img :src="getStockLogoUrl(row.stockCode, row.stockName)" class="stock-logo" loading="lazy" @error="e => { e.target.onerror=null; e.target.src=getStockFallbackLogo(row.stockName) }" />
               <span class="holding-name">{{ row.stockName }}</span>
               <span class="holding-code">{{ row.stockCode }}</span>
               <span :class="['holding-market', 'market-' + row.stockMarket?.toLowerCase()]">{{ row.stockMarket }}</span>
@@ -543,7 +554,7 @@
           <div class="percentile-main">
             <div class="percentile-ring">
               <svg viewBox="0 0 120 120" class="percentile-svg">
-                <circle cx="60" cy="60" r="50" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="10"/>
+                <circle cx="60" cy="60" r="50" fill="none" style="stroke: rgba(var(--ink-rgb), 0.06)" stroke-width="10"/>
                 <circle cx="60" cy="60" r="50" fill="none" :stroke="percentileColor" stroke-width="10"
                   :stroke-dasharray="percentileDasharray" stroke-dashoffset="0"
                   transform="rotate(-90 60 60)" stroke-linecap="round"/>
@@ -742,10 +753,12 @@ const drawdownLoaded = ref(false)
 const estimate = ref(null)
 const preMarketEstimate = ref(null)
 const isWatchlisted = ref(false)
+/** 是否已登录（游客模式：公开浏览无需登录，个人化功能需登录） */
+const isLoggedIn = computed(() => !!localStorage.getItem('token'))
 let estimateTimer = null
 
 // 持仓分布图
-const COLORS = ['#f5222d', '#faad14', '#52c41a', '#4f8eff', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#8b5cf6']
+const COLORS = ['#f5484d', '#faad14', '#00c978', '#4f8eff', '#a855f7', '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#8b5cf6']
 const allocationChartRef = ref(null)
 let allocationChart = null
 
@@ -777,6 +790,21 @@ const dailyPeriod = ref('1m')
 const dailyReturns = ref([])
 const dailyLoading = ref(false)
 const dailyFetching = ref(false)
+// 每日涨跌表前端分页：避免全量渲染 1825 行历史记录导致的卡顿
+const dailyPage = ref(1)
+const dailyPageSize = 100
+const dailyPaged = computed(() => {
+  const start = (dailyPage.value - 1) * dailyPageSize
+  return dailyReturns.value.slice(start, start + dailyPageSize)
+})
+const dailyTable = ref(null)
+// 翻页后回到表格顶部，避免停留在上一页的滚动位置
+watch(dailyPage, () => {
+  nextTick(() => {
+    const wrapper = dailyTable.value?.$refs?.bodyWrapper
+    if (wrapper) wrapper.scrollTop = 0
+  })
+})
 
 // 新增功能数据
 const percentileData = ref(null)
@@ -928,6 +956,7 @@ async function fetchNav(retryCount = 0) {
 async function fetchDailyReturns(retryCount = 0) {
   dailyLoading.value = true
   dailyFetching.value = retryCount > 0
+  dailyPage.value = 1
   try {
     const days = daysMap[dailyPeriod.value]
     const params = { size: days || 5000, page: 1, startDate: getDailyStartDate() }
@@ -973,10 +1002,43 @@ async function fetchAnalysis() {
   }
 }
 
+// 自动采集标记前缀（会话级：每只基金仅自动尝试一次，避免无持仓基金反复请求数据源）
+const AUTO_COLLECT_KEY_PREFIX = 'fund_auto_collect_'
+// 自动采集标记过期时间：24 小时内不重复自动采集，过期后允许再次尝试（数据源可能已更新）
+const AUTO_COLLECT_TTL_MS = 24 * 60 * 60 * 1000
+
+// 判断自动采集标记是否过期
+function isAutoCollectExpired(code) {
+  const ts = sessionStorage.getItem(AUTO_COLLECT_KEY_PREFIX + code)
+  if (!ts) return true
+  return (Date.now() - Number(ts)) > AUTO_COLLECT_TTL_MS
+}
+
 async function fetchHoldings() {
   holdingsLoading.value = true
   try {
     const res = await getFundHoldingsWithQuotes(code.value)
+    // 未采集到持仓时自动采集，无需用户手动点击
+    if ((!res || res.length === 0) && isAutoCollectExpired(code.value)) {
+      try {
+        const count = await collectHoldings(code.value)
+        sessionStorage.setItem(AUTO_COLLECT_KEY_PREFIX + code.value, String(Date.now()))
+        if (count > 0) {
+          // 清除持仓缓存，获取最新数据
+          invalidateCache(`/funds/${code.value}/holding-quotes`)
+          invalidateCache(`/funds/${code.value}/holding`)
+          const latest = await getFundHoldingsWithQuotes(code.value)
+          if (latest && latest.length > 0) {
+            holdings.value = latest
+            await nextTick()
+            renderAllocationChart()
+            return
+          }
+        }
+      } catch (e) {
+        console.error('自动采集持仓失败', e)
+      }
+    }
     holdings.value = res || []
     // 渲染持仓分布图
     await nextTick()
@@ -1123,13 +1185,26 @@ function renderDrawdownChart(data) {
 }
 
 async function checkWatchlistStatus() {
+  // 游客模式：未登录时跳过自选状态查询（公开浏览不应触发个人接口）
+  if (!isLoggedIn.value) return
   try {
     const res = await checkWatchlist(code.value)
     isWatchlisted.value = res?.inWatchlist || false
   } catch (e) { /* ignore */ }
 }
 
+/** 游客模式下引导登录 */
+function requireLogin() {
+  router.push({ path: '/login', query: { redirect: route.fullPath } })
+}
+
 async function toggleWatchlist() {
+  // 游客模式：自选属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    ElMessage.info('请先登录后添加自选')
+    requireLogin()
+    return
+  }
   try {
     if (isWatchlisted.value) {
       await removeFromWatchlist(code.value)
@@ -1143,17 +1218,17 @@ async function toggleWatchlist() {
         await ElMessageBox({
           title: '添加到自选',
           message: h('div', [
-            h('p', { style: 'margin:0 0 16px;color:#8b8b9e;font-size:13px' }, '填写模拟买入金额，用于查看盈亏情况'),
+            h('p', { style: 'margin:0 0 16px;color:var(--text-secondary);font-size:13px' }, '填写模拟买入金额，用于查看盈亏情况'),
             h('div', { style: 'margin-bottom:16px' }, [
-              h('span', { style: 'color:#e8e8f0;font-size:13px;display:block;margin-bottom:8px' }, '买入金额（元）'),
+              h('span', { style: 'color:var(--text-primary);font-size:13px;display:block;margin-bottom:8px' }, '买入金额（元）'),
               h('input', {
                 id: 'purchase-amount-input',
-                style: 'width:100%;padding:8px 12px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#e8e8f0;font-size:14px;outline:none',
+                style: 'width:100%;padding:8px 12px;background:var(--bg-surface);border:1px solid var(--border-primary);border-radius:6px;color:var(--text-primary);font-size:14px;outline:none',
                 placeholder: '例如：10000'
               })
             ]),
             h('div', { style: 'margin-bottom:8px' }, [
-              h('span', { style: 'color:#e8e8f0;font-size:13px;display:block;margin-bottom:8px' }, '买入时间'),
+              h('span', { style: 'color:var(--text-primary);font-size:13px;display:block;margin-bottom:8px' }, '买入时间'),
               h('div', { style: 'display:flex;gap:12px' }, [
                 h('label', {
                   id: 'time-before',
@@ -1162,26 +1237,26 @@ async function toggleWatchlist() {
                     purchaseTimeType = 'before_15'
                     document.getElementById('time-before').style.borderColor = '#4f8eff'
                     document.getElementById('time-before').style.background = 'rgba(79,142,255,0.1)'
-                    document.getElementById('time-after').style.borderColor = 'rgba(255,255,255,0.1)'
+                    document.getElementById('time-after').style.borderColor = 'var(--border-secondary)'
                     document.getElementById('time-after').style.background = 'transparent'
                   }
                 }, [
                   h('div', { style: 'color:#4f8eff;font-size:14px;font-weight:600' }, '15:00 前'),
-                  h('div', { style: 'color:#8b8b9e;font-size:12px;margin-top:4px' }, '按当天净值')
+                  h('div', { style: 'color:var(--text-secondary);font-size:12px;margin-top:4px' }, '按当天净值')
                 ]),
                 h('label', {
                   id: 'time-after',
-                  style: 'flex:1;padding:10px;border:2px solid rgba(255,255,255,0.1);border-radius:8px;text-align:center;cursor:pointer;background:transparent',
+                  style: 'flex:1;padding:10px;border:2px solid var(--border-secondary);border-radius:8px;text-align:center;cursor:pointer;background:transparent',
                   onclick: function() {
                     purchaseTimeType = 'after_15'
                     document.getElementById('time-after').style.borderColor = '#4f8eff'
                     document.getElementById('time-after').style.background = 'rgba(79,142,255,0.1)'
-                    document.getElementById('time-before').style.borderColor = 'rgba(255,255,255,0.1)'
+                    document.getElementById('time-before').style.borderColor = 'var(--border-secondary)'
                     document.getElementById('time-before').style.background = 'transparent'
                   }
                 }, [
-                  h('div', { style: 'color:#e8e8f0;font-size:14px;font-weight:600' }, '15:00 后'),
-                  h('div', { style: 'color:#8b8b9e;font-size:12px;margin-top:4px' }, '按下个交易日净值')
+                  h('div', { style: 'color:var(--text-primary);font-size:14px;font-weight:600' }, '15:00 后'),
+                  h('div', { style: 'color:var(--text-secondary);font-size:12px;margin-top:4px' }, '按下个交易日净值')
                 ])
               ])
             ])
@@ -1233,6 +1308,8 @@ async function toggleWatchlist() {
  * 获取持仓管理信息
  */
 async function fetchHoldingInfo() {
+  // 游客模式：未登录时跳过持仓信息获取（个人化数据）
+  if (!isLoggedIn.value) return
   try {
     // 清除缓存，确保获取最新数据
     invalidateCache('/users/watchlist')
@@ -1301,6 +1378,11 @@ async function fetchPendingPurchases() {
  * 显示修改持仓对话框（直接生效）
  */
 async function showModifyHoldingDialog() {
+  // 游客模式：持仓修改属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   const currentAmount = watchlistItem.value?.purchaseAmount || ''
 
   const dialog = ElMessageBox({
@@ -1353,6 +1435,11 @@ async function showModifyHoldingDialog() {
  * 显示买入对话框（需要等待确认）
  */
 async function showBuyDialog() {
+  // 游客模式：模拟买入属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   let buyTimeType = 'before_15'
 
   const dialog = ElMessageBox({
@@ -1416,6 +1503,11 @@ async function showBuyDialog() {
  * 处理定投按钮点击
  */
 async function handleAutoInvest() {
+  // 游客模式：定投属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   showAutoInvestDialog()
 }
 
@@ -1491,6 +1583,11 @@ async function showAutoInvestDialog() {
  * 撤销买入
  */
 async function handleCancelPurchase(id) {
+  // 游客模式：撤销买入属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   try {
     await ElMessageBox.confirm('确定要撤销这笔买入吗？撤销后资金将不计入账户资产。', '确认撤销', {
       confirmButtonText: '确认撤销',
@@ -1528,6 +1625,11 @@ function getFrequencyText(frequency) {
  * 切换定投状态（暂停/恢复）
  */
 async function toggleAutoInvestStatus() {
+  // 游客模式：定投属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   try {
     const wasEnabled = autoInvestInfo.value.enabled
     await toggleAutoInvest(code.value)
@@ -1542,6 +1644,11 @@ async function toggleAutoInvestStatus() {
  * 取消定投计划
  */
 async function cancelAutoInvestPlan() {
+  // 游客模式：定投属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   try {
     await ElMessageBox.confirm('确定要删除定投计划吗？删除后将不再自动扣款。', '确认删除', {
       confirmButtonText: '确认删除',
@@ -1571,6 +1678,11 @@ async function cancelAutoInvestPlan() {
  * </ul>
  */
 async function editPurchaseAmount() {
+  // 游客模式：持仓管理属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   let currentAmount = ''
   let hasAutoInvest = false
   let autoInvestAmount = ''
@@ -1601,11 +1713,11 @@ async function editPurchaseAmount() {
     const { value } = await ElMessageBox({
       title: '持仓管理',
       message: h('div', { style: 'padding:8px 0' }, [
-        h('p', { style: 'margin:0 0 16px;color:#8b8b9e;font-size:13px' }, '请选择操作'),
+        h('p', { style: 'margin:0 0 16px;color:var(--text-secondary);font-size:13px' }, '请选择操作'),
         h('div', { style: 'display:flex;flex-direction:column;gap:8px' },
           options.map((opt, idx) =>
             h('div', {
-              style: `padding:12px 16px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);border-radius:8px;cursor:pointer;color:${idx === options.length - 1 ? '#8b8b9e' : '#e8e8f0'};font-size:14px;text-align:center`,
+              style: `padding:12px 16px;background:rgba(var(--ink-rgb),0.04);border:1px solid rgba(var(--ink-rgb),0.08);border-radius:8px;cursor:pointer;color:${idx === options.length - 1 ? 'var(--text-secondary)' : 'var(--text-primary)'};font-size:14px;text-align:center`,
               onclick: function() { this.setAttribute('data-selected', opt); document.querySelector('.el-message-box__close').click() }
             }, opt)
           )
@@ -1645,22 +1757,22 @@ async function showEditAmountDialog(currentAmount) {
     await ElMessageBox({
       title: '修改持仓',
       message: h('div', [
-        h('p', { style: 'margin:0 0 16px;color:#8b8b9e;font-size:13px' }, '修改模拟买入金额，用于计算盈亏'),
+        h('p', { style: 'margin:0 0 16px;color:var(--text-secondary);font-size:13px' }, '修改模拟买入金额，用于计算盈亏'),
         h('div', { style: 'margin-bottom:16px' }, [
-          h('span', { style: 'color:#e8e8f0;font-size:13px;display:block;margin-bottom:8px' }, '买入金额（元）'),
+          h('span', { style: 'color:var(--text-primary);font-size:13px;display:block;margin-bottom:8px' }, '买入金额（元）'),
           h('input', {
             id: 'editPurchaseAmount',
             type: 'text',
             value: currentAmount,
             placeholder: '例如：10000',
-            style: 'width:100%;padding:8px 12px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#e8e8f0;font-size:14px;outline:none',
+            style: 'width:100%;padding:8px 12px;background:var(--bg-surface);border:1px solid var(--border-primary);border-radius:6px;color:var(--text-primary);font-size:14px;outline:none',
             oninput: function() {
               this.value = this.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1')
             }
           })
         ]),
         h('div', { style: 'margin-bottom:8px' }, [
-          h('span', { style: 'color:#e8e8f0;font-size:13px;display:block;margin-bottom:8px' }, '买入时间'),
+          h('span', { style: 'color:var(--text-primary);font-size:13px;display:block;margin-bottom:8px' }, '买入时间'),
           h('div', { style: 'display:flex;gap:12px' }, [
             h('label', {
               id: 'edit-time-before',
@@ -1669,26 +1781,26 @@ async function showEditAmountDialog(currentAmount) {
                 purchaseTimeType = 'before_15'
                 document.getElementById('edit-time-before').style.borderColor = '#4f8eff'
                 document.getElementById('edit-time-before').style.background = 'rgba(79,142,255,0.1)'
-                document.getElementById('edit-time-after').style.borderColor = 'rgba(255,255,255,0.1)'
+                document.getElementById('edit-time-after').style.borderColor = 'var(--border-secondary)'
                 document.getElementById('edit-time-after').style.background = 'transparent'
               }
             }, [
               h('div', { style: 'color:#4f8eff;font-size:14px;font-weight:600' }, '15:00 前'),
-              h('div', { style: 'color:#8b8b9e;font-size:12px;margin-top:4px' }, '按当天净值')
+              h('div', { style: 'color:var(--text-secondary);font-size:12px;margin-top:4px' }, '按当天净值')
             ]),
             h('label', {
               id: 'edit-time-after',
-              style: 'flex:1;padding:10px;border:2px solid rgba(255,255,255,0.1);border-radius:8px;text-align:center;cursor:pointer;background:transparent',
+              style: 'flex:1;padding:10px;border:2px solid var(--border-secondary);border-radius:8px;text-align:center;cursor:pointer;background:transparent',
               onclick: function() {
                 purchaseTimeType = 'after_15'
                 document.getElementById('edit-time-after').style.borderColor = '#4f8eff'
                 document.getElementById('edit-time-after').style.background = 'rgba(79,142,255,0.1)'
-                document.getElementById('edit-time-before').style.borderColor = 'rgba(255,255,255,0.1)'
+                document.getElementById('edit-time-before').style.borderColor = 'var(--border-secondary)'
                 document.getElementById('edit-time-before').style.background = 'transparent'
               }
             }, [
-              h('div', { style: 'color:#e8e8f0;font-size:14px;font-weight:600' }, '15:00 后'),
-              h('div', { style: 'color:#8b8b9e;font-size:12px;margin-top:4px' }, '按下个交易日净值')
+              h('div', { style: 'color:var(--text-primary);font-size:14px;font-weight:600' }, '15:00 后'),
+              h('div', { style: 'color:var(--text-secondary);font-size:12px;margin-top:4px' }, '按下个交易日净值')
             ])
           ])
         ]),
@@ -1731,6 +1843,11 @@ async function showEditAmountDialog(currentAmount) {
  * 取消定投（需用户确认）
  */
 async function cancelAutoInvestAction() {
+  // 游客模式：定投属于个人化功能，需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   try {
     await ElMessageBox.confirm('确定要取消定投计划吗？', '取消定投', {
       confirmButtonText: '确定',
@@ -1743,14 +1860,23 @@ async function cancelAutoInvestAction() {
 }
 
 async function collectFundHoldings() {
+  // 游客模式：持仓采集依赖自选持仓（个人化数据），需登录后使用
+  if (!isLoggedIn.value) {
+    requireLogin()
+    return
+  }
   try {
     const count = await collectHoldings(code.value)
-    ElMessage.success(`已采集 ${count || ''} 条持仓数据`)
     // 清除持仓缓存，确保获取最新数据
     invalidateCache(`/funds/${code.value}/holding-quotes`)
     invalidateCache(`/funds/${code.value}/holding`)
     // 立即刷新持仓数据
     await fetchHoldings()
+    if (count > 0) {
+      ElMessage.success(`已采集 ${count} 条持仓数据`)
+    } else {
+      ElMessage.warning('未采集到持仓数据：该基金可能无股票持仓（如货币/债券基金），或数据源暂无披露')
+    }
   } catch (e) { ElMessage.error('采集失败') }
 }
 
@@ -1766,7 +1892,7 @@ function renderNavChart(navList, benchmarkData) {
   const values = navList.map(n => Number(n.unitNav))
 
   const isUp = values.length > 1 && values[values.length - 1] >= values[0]
-  const lineColor = isUp ? '#f5222d' : '#52c41a'
+  const lineColor = isUp ? '#f5484d' : '#00c978'
 
   const series = [{
     name: fundInfo.value?.fundName || '基金',
@@ -1777,8 +1903,8 @@ function renderNavChart(navList, benchmarkData) {
     lineStyle: { color: lineColor, width: 1.5 },
     areaStyle: {
       color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-        { offset: 0, color: isUp ? 'rgba(245,34,45,0.15)' : 'rgba(82,196,26,0.15)' },
-        { offset: 1, color: isUp ? 'rgba(245,34,45,0.01)' : 'rgba(82,196,26,0.01)' }
+        { offset: 0, color: isUp ? 'rgba(245,72,77,0.15)' : 'rgba(0,201,120,0.15)' },
+        { offset: 1, color: isUp ? 'rgba(245,72,77,0.01)' : 'rgba(0,201,120,0.01)' }
       ])
     }
   }]
@@ -1869,22 +1995,27 @@ function getColorClass(val) {
 
 // 股票Logo缓存（响应式）
 const logoCache = ref({})
+// Logo URL 版本号：后端图标修复/缓存策略变更后自增，强制浏览器绕过旧缓存重新拉取
+const LOGO_URL_VERSION = 2
 
 // 获取股票Logo URL（后端直接返回图片，成功或兜底SVG都有效）
-function getStockLogoUrl(stockCode) {
+function getStockLogoUrl(stockCode, stockName) {
   if (!stockCode) return ''
+  // 缓存key带上名称，保证不同名称的兜底首字不同
+  const cacheKey = stockName ? `${stockCode}_${stockName}` : stockCode
   // 如果已缓存，直接返回
-  if (logoCache.value[stockCode]) return logoCache.value[stockCode]
+  if (logoCache.value[cacheKey]) return logoCache.value[cacheKey]
   // 后端接口直接返回图片（成功=公司favicon，失败=首字SVG）
-  const url = `/api/v1/admin/stock-logo/${stockCode}`
-  logoCache.value = { ...logoCache.value, [stockCode]: url }
+  const params = stockName ? `?name=${encodeURIComponent(stockName)}&v=${LOGO_URL_VERSION}` : `?v=${LOGO_URL_VERSION}`
+  const url = `/api/v1/admin/stock-logo/${stockCode}${params}`
+  logoCache.value = { ...logoCache.value, [cacheKey]: url }
   return url
 }
 
 // 生成公司名首字的彩色兜底Logo（纯前端备用）
 function getStockFallbackLogo(name) {
   const colors = [
-    '#f5222d', '#faad14', '#52c41a', '#4f8eff', '#a855f7',
+    '#f5484d', '#faad14', '#00c978', '#4f8eff', '#a855f7',
     '#ec4899', '#14b8a6', '#fa8c16', '#1890ff', '#722ed1'
   ]
   const ch = (name && name.length > 0) ? name.charAt(0) : '?'
@@ -1942,8 +2073,8 @@ function startEstimateRefresh() {
 const percentileColor = computed(() => {
   if (!percentileData.value) return '#4f8eff'
   const p = percentileData.value.percentile
-  if (p < 30) return '#52c41a' // 低位绿色（机会）
-  if (p > 70) return '#f5222d' // 高位红色（风险）
+  if (p < 30) return '#00c978' // 低位绿色（机会）
+  if (p > 70) return '#f5484d' // 高位红色（风险）
   return '#4f8eff' // 中位蓝色
 })
 
@@ -1998,8 +2129,8 @@ onUnmounted(() => {
 <style scoped>
 /* 东方财富/同花顺专业金融风格 */
 .fund-detail-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --text-primary: #e8e8f0;
   --text-secondary: #8b8b9e;
   --border-color: rgba(255, 255, 255, 0.06);
@@ -2055,9 +2186,9 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 .type-5 { background: rgba(168, 85, 247, 0.1); color: #a855f7; }
 .type-6 { background: rgba(236, 72, 153, 0.1); color: #ec4899; }
@@ -2142,9 +2273,9 @@ onUnmounted(() => {
 }
 
 .status-badge.actual {
-  background: rgba(82, 196, 26, 0.12);
-  color: #52c41a;
-  border: 1px solid rgba(82, 196, 26, 0.2);
+  background: rgba(var(--down-rgb, 0,201,120), 0.12);
+  color: var(--down-color, #00c978);
+  border: 1px solid rgba(var(--down-rgb, 0,201,120), 0.2);
 }
 
 .status-badge.date {
@@ -2734,6 +2865,12 @@ onUnmounted(() => {
   --el-table-header-bg-color: rgba(255, 255, 255, 0.02);
 }
 
+.daily-pagination {
+  margin-top: 8px;
+  display: flex;
+  justify-content: flex-end;
+}
+
 .daily-table :deep(.el-table__header th) {
   font-size: 12px;
   font-weight: 600;
@@ -2778,11 +2915,11 @@ onUnmounted(() => {
 }
 
 .bar-rise {
-  background: linear-gradient(90deg, rgba(245, 34, 45, 0.3), rgba(245, 34, 45, 0.6));
+  background: linear-gradient(90deg, rgba(var(--up-rgb, 245,72,77), 0.3), rgba(var(--up-rgb, 245,72,77), 0.6));
 }
 
 .bar-fall {
-  background: linear-gradient(90deg, rgba(82, 196, 26, 0.3), rgba(82, 196, 26, 0.6));
+  background: linear-gradient(90deg, rgba(var(--down-rgb, 0,201,120), 0.3), rgba(var(--down-rgb, 0,201,120), 0.6));
 }
 
 .table-loading {
@@ -2840,9 +2977,9 @@ onUnmounted(() => {
   margin-right: 4px;
 }
 
-.risk-r1, .risk-r2 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.risk-r1, .risk-r2 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .risk-r3 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.risk-r4, .risk-r5 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.risk-r4, .risk-r5 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 
 .risk-desc {
   font-size: 11px;
@@ -2952,9 +3089,9 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
-.market-sh { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.market-sh { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .market-sz { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.market-hk { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.market-hk { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .market-us { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 
 .holding-body-row {

@@ -105,7 +105,7 @@
               <el-button size="small" @click="showGroupDialog = true" class="group-btn">
                 <el-icon><Folder /></el-icon> 分组
               </el-button>
-              <el-button type="primary" size="small" @click="refreshEstimates" :loading="refreshing" class="refresh-btn">
+              <el-button type="primary" size="small" @click="refreshEstimates(true)" :loading="refreshing" class="refresh-btn">
                 <el-icon><Refresh /></el-icon> 刷新涨幅
               </el-button>
             </div>
@@ -120,7 +120,7 @@
             </el-tabs>
           </div>
 
-          <el-table :data="sortedWatchlist" stripe v-loading="loading" style="width: 100%" class="fund-table">
+          <el-table :data="pagedWatchlist" ref="watchlistTable" stripe v-loading="loading" style="width: 100%" class="fund-table">
             <el-table-column prop="fundCode" label="代码" width="100">
               <template #default="{ row }">
                 <span class="fund-code">{{ row.fundCode }}</span>
@@ -158,9 +158,7 @@
                   <span :class="getEstimateClass(row.fundCode)" class="return-value">
                     {{ getEstimateReturn(row.fundCode) }}
                   </span>
-                  <span v-if="isEstimate(row.fundCode)" class="status-tag estimate">估</span>
-                  <span v-else-if="getDataDate(row.fundCode) && getDataDate(row.fundCode) !== today" class="status-tag date">{{ formatDate(getDataDate(row.fundCode)) }}</span>
-                  <span v-else-if="getEstimateReturn(row.fundCode) !== '-'" class="status-tag updated">实</span>
+                  <span v-if="getDataDate(row.fundCode) && getDataDate(row.fundCode) !== today" class="status-tag date">{{ formatDate(getDataDate(row.fundCode)) }}</span>
                 </div>
               </template>
             </el-table-column>
@@ -202,6 +200,16 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <div v-if="!loading && filteredWatchlist.length > 0" class="watchlist-pagination">
+            <el-pagination
+              v-model:current-page="watchlistPage"
+              :page-size="watchlistPageSize"
+              :total="filteredWatchlist.length"
+              layout="total, prev, pager, next"
+              small
+            />
+          </div>
 
           <el-empty v-if="!loading && watchlist.length === 0" description="暂无自选基金">
             <el-button type="primary" @click="router.push('/funds')">去添加基金</el-button>
@@ -259,7 +267,7 @@
           >
             <el-icon class="upload-icon"><Upload /></el-icon>
             <p class="upload-text">拖拽截图到此处，或点击上传</p>
-            <p class="upload-hint">支持支付宝、天天基金等基金App截图</p>
+            <p class="upload-hint">支持支付宝、天天基金、微信理财通、蛋卷等基金App截图</p>
           </div>
           <input
             ref="fileInput"
@@ -284,7 +292,7 @@
           </div>
           <div v-if="screenshotResult.funds.length === 0" class="empty-result">
             <p>未识别到基金信息</p>
-            <p class="empty-hint">请确保截图来自支付宝等基金App的持仓或交易页面</p>
+            <p class="empty-hint">请确保截图来自支付宝、天天基金等基金App的持仓或交易页面</p>
           </div>
           <div v-else class="fund-list">
             <div v-for="fund in screenshotResult.funds" :key="fund.code" class="fund-item" :class="{ 'is-invalid': !fund.valid }">
@@ -315,13 +323,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getWatchlist, removeFromWatchlist, getWatchlistEstimates, getFundList, addToWatchlist, getSuggestions, recognizeScreenshot, batchAddToWatchlist } from '@/api/fund'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, Search, Folder, Download, Delete, Close, TrendCharts, Camera, Upload } from '@element-plus/icons-vue'
 import echarts from '@/utils/echarts'
 import dataUpdateWs from '@/utils/websocket'
+import { getFundTypeName as sharedGetFundTypeName, loadFundTypes } from '@/utils/fundTypes'
 
 const router = useRouter()
 const route = useRoute()
@@ -450,10 +459,30 @@ function setSparklineRef(code, el) {
   }
 }
 
-async function renderSparklines() {
+let lastRenderedKey = ''
+
+async function renderSparklines(force = false) {
   const { getSparklineData } = await import('@/api/fund')
-  // 并行加载所有 sparkline 数据
-  const codes = watchlist.value.map(f => f.fundCode)
+  const paged = pagedWatchlist.value
+  const codes = paged.map(f => f.fundCode)
+  const key = codes.join('|')
+  // 同一页已全部绘制完成则跳过，避免估值刷新/WebSocket 通知重复触发导致重复请求
+  if (!force && key === lastRenderedKey && codes.every(c => {
+    const ch = sparklineCharts[c]
+    return ch && !ch.isDisposed()
+  })) return
+  lastRenderedKey = key
+  // 先销毁离开当前页的图表实例并清理引用，避免实例/DOM 残留堆积
+  const currentCodes = new Set(codes)
+  for (const code of Object.keys(sparklineCharts)) {
+    if (!currentCodes.has(code)) {
+      sparklineCharts[code].dispose()
+      delete sparklineCharts[code]
+      delete sparklineRefs[code]
+    }
+  }
+  // 只请求并渲染当前页的迷你走势图
+  if (codes.length === 0) return
   const results = await Promise.allSettled(codes.map(code => getSparklineData(code)))
   const dataMap = {}
   codes.forEach((code, i) => {
@@ -462,7 +491,7 @@ async function renderSparklines() {
     }
   })
 
-  for (const fund of watchlist.value) {
+  for (const fund of paged) {
     const code = fund.fundCode
     const container = sparklineRefs[code]
     if (!container || !dataMap[code]) continue
@@ -491,12 +520,12 @@ async function renderSparklines() {
           symbol: 'none',
           lineStyle: {
             width: 1.5,
-            color: isUp ? '#f5222d' : '#52c41a'
+            color: isUp ? '#f5484d' : '#00c978'
           },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: isUp ? 'rgba(245,34,45,0.2)' : 'rgba(82,196,26,0.2)' },
-              { offset: 1, color: isUp ? 'rgba(245,34,45,0.01)' : 'rgba(82,196,26,0.01)' }
+              { offset: 0, color: isUp ? 'rgba(245,72,77,0.2)' : 'rgba(0,201,120,0.2)' },
+              { offset: 1, color: isUp ? 'rgba(245,72,77,0.01)' : 'rgba(0,201,120,0.01)' }
             ])
           }
         }],
@@ -536,6 +565,15 @@ const sortedWatchlist = computed(() => {
   })
 })
 
+// 自选列表前端分页：避免大量自选全量渲染 + 每行迷你图 echarts 实例堆积导致的卡顿
+const watchlistPage = ref(1)
+const watchlistPageSize = 100
+const watchlistTable = ref(null)
+const pagedWatchlist = computed(() => {
+  const start = (watchlistPage.value - 1) * watchlistPageSize
+  return sortedWatchlist.value.slice(start, start + watchlistPageSize)
+})
+
 async function fetchGroups() {
   try {
     const { getWatchlistGroups } = await import('@/api/fund')
@@ -545,6 +583,7 @@ async function fetchGroups() {
 
 function onGroupChange() {
   // 分组切换时不需要重新获取数据，computed会自动更新
+  watchlistPage.value = 1
 }
 
 async function createGroup() {
@@ -602,11 +641,25 @@ function toggleSort() {
   if (sortOrder.value === '') sortOrder.value = 'desc'
   else if (sortOrder.value === 'desc') sortOrder.value = 'asc'
   else sortOrder.value = ''
+  watchlistPage.value = 1
 }
 
 // 排序箭头激活样式
 const sortOrderClass = computed(() => {
   return sortOrder.value ? 'active' : ''
+})
+
+// 翻页或排序变化时重绘当前页迷你走势图
+watch(() => pagedWatchlist.value, async () => {
+  await nextTick()
+  renderSparklines()
+})
+
+// 翻页后回到表格顶部，避免停留在上一页的浏览位置
+watch(watchlistPage, () => {
+  nextTick(() => {
+    watchlistTable.value?.$el?.scrollIntoView({ block: 'start' })
+  })
 })
 
 // 监听路由变化，当返回自选页面时刷新数据
@@ -831,11 +884,10 @@ function clearSearch() {
 }
 
 /**
- * 获取基金类型名称
+ * 获取基金类型名称（自后端 /admin/categories 动态加载，代码不写死）
  */
 function getFundTypeName(type) {
-  const map = { 1: '股票型', 2: '混合型', 3: '债券型', 4: '货币型', 5: '另类投资', 6: 'FOF', 7: 'QDII', 8: '美股基金' }
-  return map[type] || '未知'
+  return sharedGetFundTypeName(type) || '未知'
 }
 
 /**
@@ -908,6 +960,7 @@ function getPeriodClass(code, period) {
 // ========== 数据获取 ==========
 async function fetchWatchlist() {
   loading.value = true
+  watchlistPage.value = 1
   try {
     const res = await getWatchlist()
     watchlist.value = res || []
@@ -920,7 +973,7 @@ async function fetchWatchlist() {
   finally { loading.value = false }
 }
 
-async function refreshEstimates() {
+async function refreshEstimates(forceRender = false) {
   refreshing.value = true
   try {
     const data = await getWatchlistEstimates()
@@ -931,8 +984,8 @@ async function refreshEstimates() {
     console.error('获取估值失败:', e)
   } finally {
     refreshing.value = false
-    // 渲染迷你走势图
-    setTimeout(() => renderSparklines(), 100)
+    // 迷你走势图渲染由 watch(pagedWatchlist) 自动触发；手动刷新时强制重绘
+    renderSparklines(forceRender)
   }
 }
 
@@ -967,6 +1020,7 @@ let unsubscribeFundList = null
 let unsubscribeFundDetail = null
 
 onMounted(() => {
+  loadFundTypes()
   fetchWatchlist()
   fetchGroups()
   // 预加载热门基金，点击搜索框时立即显示
@@ -1007,8 +1061,8 @@ onUnmounted(() => {
 <style scoped>
 /* 东方财富/同花顺专业金融风格 */
 .watchlist-page {
-  --rise-color: #f5222d;
-  --fall-color: #52c41a;
+  --rise-color: var(--up-color, #f5484d);
+  --fall-color: var(--down-color, #00c978);
   --text-primary: #e8e8f0;
   --text-secondary: #8b8b9e;
   --border-color: rgba(255, 255, 255, 0.06);
@@ -1349,6 +1403,12 @@ onUnmounted(() => {
 }
 
 /* Fund Table */
+.watchlist-pagination {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
 .fund-table {
   --el-table-border-color: var(--border-color);
   --el-table-header-bg-color: var(--tint-03, rgba(255,255,255,0.02));
@@ -1378,19 +1438,19 @@ onUnmounted(() => {
 }
 
 .watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,0.25);
+  background: rgba(var(--ink-rgb), 0.25);
   border-radius: 5px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 .watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-thumb:hover {
-  background: rgba(255,255,255,0.4);
+  background: rgba(var(--ink-rgb), 0.4);
   background-clip: content-box;
 }
 
 .watchlist-page .card.dark-card:not(.search-card)::-webkit-scrollbar-track {
-  background: rgba(255,255,255,0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   border-radius: 5px;
 }
 
@@ -1453,9 +1513,9 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 
-.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 .type-5 { background: rgba(168, 85, 247, 0.1); color: #a855f7; }
 .type-6 { background: rgba(236, 72, 153, 0.1); color: #ec4899; }
@@ -1508,8 +1568,8 @@ onUnmounted(() => {
 }
 
 .status-tag.updated {
-  background: rgba(82, 196, 26, 0.15);
-  color: #52c41a;
+  background: rgba(var(--down-rgb, 0,201,120), 0.15);
+  color: var(--down-color, #00c978);
 }
 
 .status-tag.date {
@@ -1577,14 +1637,14 @@ onUnmounted(() => {
 /* action-btn styles are now in main.scss */
 
 .action-btn.danger {
-  background: rgba(245, 34, 45, 0.15) !important;
-  border: 1px solid rgba(245, 34, 45, 0.3) !important;
-  color: #f5222d !important;
+  background: rgba(var(--up-rgb, 245,72,77), 0.15) !important;
+  border: 1px solid rgba(var(--up-rgb, 245,72,77), 0.3) !important;
+  color: var(--up-color, #f5484d) !important;
 }
 
 .action-btn.danger:hover {
-  background: rgba(245, 34, 45, 0.25) !important;
-  border-color: rgba(245, 34, 45, 0.5) !important;
+  background: rgba(var(--up-rgb, 245,72,77), 0.25) !important;
+  border-color: rgba(var(--up-rgb, 245,72,77), 0.5) !important;
 }
 
 /* 多周期涨幅 */
@@ -1615,22 +1675,22 @@ onUnmounted(() => {
 }
 
 .text-rise {
-  color: #f5222d;
+  color: var(--up-color, #f5484d);
 }
 
 .text-fall {
-  color: #52c41a;
+  color: var(--down-color, #00c978);
 }
 
 /* 导出按钮 */
 .export-btn {
-  background: rgba(82, 196, 26, 0.15) !important;
-  border: 1px solid rgba(82, 196, 26, 0.3) !important;
-  color: #52c41a !important;
+  background: rgba(var(--down-rgb, 0,201,120), 0.15) !important;
+  border: 1px solid rgba(var(--down-rgb, 0,201,120), 0.3) !important;
+  color: var(--down-color, #00c978) !important;
 }
 
 .export-btn:hover {
-  background: rgba(82, 196, 26, 0.25) !important;
+  background: rgba(var(--down-rgb, 0,201,120), 0.25) !important;
 }
 
 /* 分组相关 */

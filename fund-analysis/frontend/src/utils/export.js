@@ -1,8 +1,10 @@
 /**
  * CSV导出工具模块
  *
- * <p>提供CSV格式数据导出功能，支持自选列表、排行榜等数据的导出。</p>
+ * <p>提供CSV格式数据导出功能，支持自选列表、排行榜等数据的导出。
+ * 排行榜类型名称从后端公开配置动态获取，代码中不写死。</p>
  */
+import { loadAppConfig, getRankingTypeName } from '@/utils/appConfig'
 
 /**
  * 将数据导出为CSV文件
@@ -93,7 +95,9 @@ export function exportWatchlist(watchlist, estimates) {
  * @param {Array} rankList - 排行榜数据
  * @param {string} rankType - 排行类型
  */
-export function exportRankings(rankList, rankType) {
+export async function exportRankings(rankList, rankType) {
+  await loadAppConfig()
+
   const columns = [
     { key: 'rank', label: '排名' },
     { key: 'fundCode', label: '基金代码' },
@@ -114,14 +118,6 @@ export function exportRankings(rankList, rankType) {
     return1y: item.return1y || '-'
   }))
 
-  const typeNames = {
-    hot: '热门排行',
-    return1w: '近1周涨幅',
-    return1m: '近1月涨幅',
-    return1y: '近1年涨幅',
-    scale: '规模排行',
-    fee: '费率排行'
-  }
-
-  exportToCSV(data, columns, `基金排行榜_${typeNames[rankType] || rankType}`)
+  const typeName = getRankingTypeName(rankType) || rankType
+  exportToCSV(data, columns, `基金排行榜_${typeName}`)
 }

@@ -455,8 +455,10 @@ Page({
    * 检查自选状态
    *
    * <p>检查当前基金是否已在自选列表中，如果是则加载持仓管理信息。</p>
+   * <p>游客模式：未登录时跳过自选状态查询，不触发个人化接口。</p>
    */
   checkWatchlistStatus() {
+    if (!wx.getStorageSync('token')) return
     api.checkWatchlist(this.data.code).then(res => {
       this.setData({ isWatchlisted: res && res.inWatchlist })
       if (res && res.inWatchlist) {
@@ -768,6 +770,12 @@ Page({
    */
   toggleWatchlist() {
     const code = this.data.code
+    // 游客模式：自选属于个人化功能，需登录后使用
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录后添加自选', icon: 'none' })
+      wx.navigateTo({ url: '/pages/login/login' })
+      return
+    }
     if (this.data.isWatchlisted) {
       // 确认对话框防止误操作
       wx.showModal({

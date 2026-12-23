@@ -14,8 +14,8 @@
 
 // 涨跌颜色
 export const COLORS = {
-  rise: '#f5222d',
-  fall: '#52c41a',
+  rise: '#f5484d',
+  fall: '#00c978',
   neutral: '#8b8b9e',
   blue: '#4f8eff',
   purple: '#a855f7',
@@ -26,11 +26,44 @@ export const COLORS = {
 
 // 调色板
 export const PALETTE = [
-  '#f5222d', '#faad14', '#52c41a', '#4f8eff', '#a855f7',
+  '#f5484d', '#faad14', '#00c978', '#4f8eff', '#a855f7',
   '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#8b5cf6'
 ]
 
-// 暗色主题配置
+/**
+ * 读取当前主题下 ECharts 所需的配色
+ * 通过 document.documentElement 的 CSS 变量实时获取，跟随深色/浅色主题自动变化。
+ * @returns {Object} 图表配色对象
+ */
+export function chartThemeOf() {
+  const cs = document.documentElement ? getComputedStyle(document.documentElement) : null
+  const val = (name, fallback) => (cs && cs.getPropertyValue(name).trim()) || fallback
+  const isLight = document.documentElement && document.documentElement.getAttribute('data-theme') === 'light'
+  const ink = val('--ink-rgb', '255,255,255')
+  return {
+    // 是否浅色模式
+    dark: !isLight,
+    // 主文字 / 次文字 / 弱文字
+    textPrimary: val('--text-primary', '#e8e8f0'),
+    textSecondary: val('--text-secondary', '#8b8b9e'),
+    textDim: val('--text-dim', '#4a5878'),
+    // 轴 / 分隔线（基于 --ink-rgb，浅色下自动变深）
+    axisLine: `rgba(${ink}, ${isLight ? '0.14' : '0.06'})`,
+    gridLine: `rgba(${ink}, ${isLight ? '0.07' : '0.04'})`,
+    gridDegrade: `rgba(${ink}, ${isLight ? '0.025' : '0.015'})`,
+    ink08: `rgba(${ink}, ${isLight ? '0.1' : '0.08'})`,
+    ink10: `rgba(${ink}, ${isLight ? '0.12' : '0.1'})`,
+    ink15: `rgba(${ink}, ${isLight ? '0.16' : '0.15'})`,
+    ink20: `rgba(${ink}, ${isLight ? '0.18' : '0.2'})`,
+    ink30: `rgba(${ink}, ${isLight ? '0.24' : '0.3'})`,
+    // 提示框
+    tooltipBg: isLight ? 'rgba(255,255,255,0.97)' : 'rgba(20,20,30,0.95)',
+    tooltipBorder: isLight ? `rgba(${ink}, 0.12)` : 'rgba(255,255,255,0.1)',
+    tooltipColor: isLight ? '#1a2030' : '#e8e8f0'
+  }
+}
+
+// 暗色主题配置（兼容既有用法；欲跟随明暗请使用 chartThemeOf()）
 export const DARK_THEME = {
   // 背景色
   backgroundColor: 'transparent',
@@ -101,12 +134,20 @@ export function createLineChart(options) {
     showSymbol = false,
     smooth = true
   } = options
+  const t = chartThemeOf()
 
   return {
-    ...DARK_THEME,
+    backgroundColor: 'transparent',
+    textStyle: { color: t.textSecondary },
+    title: { textStyle: { color: t.textPrimary } },
+    legend: { textStyle: { color: t.textSecondary } },
     tooltip: {
-      ...DARK_THEME.tooltip,
-      trigger: 'axis'
+      trigger: 'axis',
+      backgroundColor: t.tooltipBg,
+      borderColor: t.tooltipBorder,
+      borderWidth: 1,
+      textStyle: { color: t.tooltipColor, fontSize: 12 },
+      extraCssText: 'border-radius: 8px; padding: 12px;'
     },
     grid: {
       left: 50,
@@ -117,12 +158,18 @@ export function createLineChart(options) {
     xAxis: {
       type: 'category',
       data: dates,
-      ...DARK_THEME.axis
+      axisLine: { lineStyle: { color: t.axisLine } },
+      axisTick: { show: false },
+      axisLabel: { color: t.textSecondary, fontSize: 11 },
+      splitLine: { show: false }
     },
     yAxis: {
       type: 'value',
       scale: true,
-      ...DARK_THEME.axis
+      axisLine: { lineStyle: { color: t.axisLine } },
+      axisTick: { show: false },
+      axisLabel: { color: t.textSecondary, fontSize: 11 },
+      splitLine: { lineStyle: { color: t.gridLine } }
     },
     series: series.map((s, i) => ({
       name: s.name,
@@ -164,19 +211,30 @@ export function createBarChart(options) {
     color = COLORS.blue,
     horizontal = false
   } = options
+  const t = chartThemeOf()
 
   const axisConfig = {
-    ...DARK_THEME.axis,
     type: 'category',
-    data: categories
+    data: categories,
+    axisLine: { lineStyle: { color: t.axisLine } },
+    axisTick: { show: false },
+    axisLabel: { color: t.textSecondary, fontSize: 11 },
+    splitLine: { show: false }
   }
 
   return {
-    ...DARK_THEME,
+    backgroundColor: 'transparent',
+    textStyle: { color: t.textSecondary },
+    title: { textStyle: { color: t.textPrimary } },
+    legend: { textStyle: { color: t.textSecondary } },
     tooltip: {
-      ...DARK_THEME.tooltip,
       trigger: 'axis',
-      axisPointer: { type: 'shadow' }
+      axisPointer: { type: 'shadow' },
+      backgroundColor: t.tooltipBg,
+      borderColor: t.tooltipBorder,
+      borderWidth: 1,
+      textStyle: { color: t.tooltipColor, fontSize: 12 },
+      extraCssText: 'border-radius: 8px; padding: 12px;'
     },
     grid: {
       left: 50,
@@ -184,8 +242,8 @@ export function createBarChart(options) {
       top: 20,
       bottom: 30
     },
-    xAxis: horizontal ? { type: 'value', ...DARK_THEME.axis } : axisConfig,
-    yAxis: horizontal ? axisConfig : { type: 'value', ...DARK_THEME.axis },
+    xAxis: horizontal ? { type: 'value', axisLine: { lineStyle: { color: t.axisLine } }, axisTick: { show: false }, axisLabel: { color: t.textSecondary, fontSize: 11 }, splitLine: { show: false } } : axisConfig,
+    yAxis: horizontal ? axisConfig : { type: 'value', axisLine: { lineStyle: { color: t.axisLine } }, axisTick: { show: false }, axisLabel: { color: t.textSecondary, fontSize: 11 }, splitLine: { lineStyle: { color: t.gridLine } } },
     series: [{
       type: 'bar',
       data,
@@ -217,13 +275,21 @@ export function createPieChart(options) {
     center = ['50%', '50%'],
     showLabel = false
   } = options
+  const t = chartThemeOf()
 
   return {
-    ...DARK_THEME,
+    backgroundColor: 'transparent',
+    textStyle: { color: t.textSecondary },
+    title: { textStyle: { color: t.textPrimary } },
+    legend: { textStyle: { color: t.textSecondary } },
     tooltip: {
-      ...DARK_THEME.tooltip,
       trigger: 'item',
-      formatter: '{b}: {d}%'
+      formatter: '{b}: {d}%',
+      backgroundColor: t.tooltipBg,
+      borderColor: t.tooltipBorder,
+      borderWidth: 1,
+      textStyle: { color: t.tooltipColor, fontSize: 12 },
+      extraCssText: 'border-radius: 8px; padding: 12px;'
     },
     series: [{
       type: 'pie',
@@ -235,7 +301,7 @@ export function createPieChart(options) {
       })),
       label: {
         show: showLabel,
-        color: '#8b8b9e',
+        color: t.textSecondary,
         fontSize: 11
       },
       emphasis: {
@@ -243,7 +309,7 @@ export function createPieChart(options) {
           show: true,
           fontSize: 14,
           fontWeight: 'bold',
-          color: '#e8e8f0'
+          color: t.textPrimary
         },
         itemStyle: {
           shadowBlur: 10,
@@ -265,12 +331,20 @@ export function createRadarChart(options) {
     data = [],
     colors = PALETTE
   } = options
+  const t = chartThemeOf()
 
   return {
-    ...DARK_THEME,
+    backgroundColor: 'transparent',
+    textStyle: { color: t.textSecondary },
+    title: { textStyle: { color: t.textPrimary } },
+    legend: { textStyle: { color: t.textSecondary } },
     tooltip: {
-      ...DARK_THEME.tooltip,
-      trigger: 'item'
+      trigger: 'item',
+      backgroundColor: t.tooltipBg,
+      borderColor: t.tooltipBorder,
+      borderWidth: 1,
+      textStyle: { color: t.tooltipColor, fontSize: 12 },
+      extraCssText: 'border-radius: 8px; padding: 12px;'
     },
     radar: {
       indicator: indicators,
@@ -278,22 +352,22 @@ export function createRadarChart(options) {
       radius: '60%',
       center: ['50%', '55%'],
       axisName: {
-        color: '#8b8b9e',
+        color: t.textSecondary,
         fontSize: 11
       },
       splitLine: {
         lineStyle: {
-          color: 'rgba(255, 255, 255, 0.04)',
+          color: t.gridLine,
           type: 'dashed'
         }
       },
       splitArea: {
         areaStyle: {
-          color: ['rgba(255, 255, 255, 0.01)', 'rgba(255, 255, 255, 0.02)']
+          color: [t.gridDegrade, 'rgba(0,0,0,0)']
         }
       },
       axisLine: {
-        lineStyle: { color: 'rgba(255, 255, 255, 0.06)' }
+        lineStyle: { color: t.axisLine }
       }
     },
     series: [{
@@ -375,6 +449,7 @@ export default {
   COLORS,
   PALETTE,
   DARK_THEME,
+  chartThemeOf,
   createLineChart,
   createBarChart,
   createPieChart,

@@ -223,17 +223,31 @@ function request(options) {
             reject(new Error(body.message || '请求失败'))
           }
         } else if (res.statusCode === 401) {
-          // 游客模式：不跳转登录页，只提示需要登录（防抖：3秒内只弹一次）
-          if (!isHandling401) {
-            isHandling401 = true
-            wx.removeStorageSync('token')
-            wx.removeStorageSync('userInfo')
-            app.globalData.token = ''
-            app.globalData.userInfo = null
-            // 清除所有 API 缓存，避免登录过期后仍显示旧数据
-            clearAllCache()
-            wx.showToast({ title: '请登录后操作', icon: 'none' })
-            setTimeout(() => { isHandling401 = false }, 3000)
+          // 区分两种场景：
+          // 1. 请求携带了 token（登录态失效或过期）→ 清理凭证并引导登录
+          // 2. 请求未携带 token（游客访问个人化接口）→ 静默拒绝，由页面在用户
+          //    主动触发个人化功能时引导登录，避免打断游客浏览公开页面
+          if (token) {
+            // 登录态失效：清理本地凭证并引导登录（防抖：3秒内只处理一次）
+            if (!isHandling401) {
+              isHandling401 = true
+              wx.removeStorageSync('token')
+              wx.removeStorageSync('userInfo')
+              app.globalData.token = ''
+              app.globalData.userInfo = null
+              // 清除所有 API 缓存，避免登录过期后仍显示旧数据
+              clearAllCache()
+              wx.showToast({ title: '登录已过期,请重新登录', icon: 'none' })
+              // 自动跳转登录页
+              setTimeout(() => {
+                const pages = getCurrentPages()
+                const current = pages.length > 0 ? pages[pages.length - 1].route : ''
+                if (current !== 'pages/login/login' && current !== 'pages/register/register') {
+                  wx.redirectTo({ url: '/pages/login/login' })
+                }
+                isHandling401 = false
+              }, 600)
+            }
           }
           reject(new Error('未授权'))
         } else {

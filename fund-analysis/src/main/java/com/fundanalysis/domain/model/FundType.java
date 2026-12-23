@@ -19,6 +19,8 @@ package com.fundanalysis.domain.model;
  * 用于基金筛选、排名等功能中按类型进行分类处理。</p>
  */
 public enum FundType {
+    /** 未分类基金，类型暂未识别或数据源未提供 */
+    UNKNOWN(0, "未分类"),
     /** 股票型基金，主要投资股票，风险收益较高 */
     STOCK(1, "股票型"),
     /** 混合型基金，股债混合配置，风险收益适中 */

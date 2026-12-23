@@ -14,7 +14,25 @@
 - 🤖 **AI 助手** - 基于大模型的智能问答
 - 👤 **用户系统** - 注册登录、自选基金、个人中心
 
+## 📸 项目截图
+
+| 基金首页（市场概览） | 基金排行榜 |
+|:---:|:---:|
+| <img src="screenshots/home.png" width="420" alt="基金首页市场概览"/> | <img src="screenshots/ranking.png" width="420" alt="基金排行榜"/> |
+
+| 基金涨幅榜 | 板块行情 |
+|:---:|:---:|
+| <img src="screenshots/gain-rank.png" width="420" alt="基金涨幅榜"/> | <img src="screenshots/sector.png" width="420" alt="板块行情"/> |
+
+| 美股行情 | 智能筛选 |
+|:---:|:---:|
+| <img src="screenshots/us-market.png" width="420" alt="美股行情"/> | <img src="screenshots/filter.png" width="420" alt="智能筛选"/> |
+
+| AI 智能选基 |
+|:---:|
+| <img src="screenshots/ai-fund.png" width="420" alt="AI 智能选基"/> |
 ## 技术栈
+
 
 ### 后端
 - Java 21 + Spring Boot 3.2.5

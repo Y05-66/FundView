@@ -9,6 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器
@@ -131,6 +132,22 @@ public class GlobalExceptionHandler {
     public ApiResponse<Void> handleNumberFormat(NumberFormatException e) {
         log.warn("Number format error: {}", e.getMessage());
         return ApiResponse.error(400, "参数格式错误: " + e.getMessage());
+    }
+
+    /**
+     * 处理静态资源不存在异常
+     *
+     * <p>访问不存在的静态资源（如根路径、favicon.ico）时抛出，返回 404
+     * 而非落入兜底逻辑返回 500，避免浏览器控制台出现无意义的 500 报错。</p>
+     *
+     * @param e 静态资源不存在异常
+     * @return 错误响应（404）
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public ApiResponse<Void> handleNoResourceFound(NoResourceFoundException e) {
+        log.debug("Static resource not found: {}", e.getResourcePath());
+        return ApiResponse.error(404, "资源不存在");
     }
 
     /**

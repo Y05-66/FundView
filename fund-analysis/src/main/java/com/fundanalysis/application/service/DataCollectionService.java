@@ -333,33 +333,27 @@ public class DataCollectionService {
     }
 
     private void saveNavData(List<FundNav> navList) {
-        for (FundNav nav : navList) {
-            try {
-                FundNavEntity existing = fundNavMapper.selectOne(
-                        new QueryWrapper<FundNavEntity>()
-                                .eq("fund_code", nav.fundCode())
-                                .eq("nav_date", nav.navDate()));
+        if (navList == null || navList.isEmpty()) return;
 
-                if (existing != null) {
-                    // Update existing record, preserve is_estimate flag
-                    // 不要覆盖 is_estimate，由调度器单独管理估值/实际标记
-                    existing.setUnitNav(nav.unitNav());
-                    existing.setCumNav(nav.cumNav());
-                    existing.setDailyReturn(nav.dailyReturn());
-                    fundNavMapper.updateById(existing);
-                } else {
-                    FundNavEntity entity = new FundNavEntity();
-                    entity.setFundCode(nav.fundCode());
-                    entity.setNavDate(nav.navDate());
-                    entity.setUnitNav(nav.unitNav());
-                    entity.setCumNav(nav.cumNav());
-                    entity.setDailyReturn(nav.dailyReturn());
-                    entity.setIsEstimate(1); // 新记录默认标记为估值
-                    fundNavMapper.insert(entity);
-                }
-            } catch (Exception e) {
-                log.debug("Failed to save NAV for {} on {}: {}", nav.fundCode(), nav.navDate(), e.getMessage());
+        List<FundNavEntity> entities = new ArrayList<>(navList.size());
+        for (FundNav nav : navList) {
+            FundNavEntity entity = converter.toNavEntity(nav);
+            if (entity != null) {
+                // 新记录默认标记为估值，与原有逐行逻辑保持一致的语义
+                entity.setIsEstimate(1);
+                entities.add(entity);
             }
+        }
+
+        // 批量 upsert 入库，每批 500 条；利用 (fund_code, nav_date) 唯一键合并插入与更新
+        try {
+            for (int i = 0; i < entities.size(); i += 500) {
+                int end = Math.min(i + 500, entities.size());
+                fundNavMapper.batchInsertOrUpdate(entities.subList(i, end));
+            }
+            log.debug("Saved {} NAV records for {} in batch", entities.size(), navList.get(0).fundCode());
+        } catch (Exception e) {
+            log.error("Batch save NAV failed for fund {}: {}", navList.get(0).fundCode(), e.getMessage());
         }
     }
 

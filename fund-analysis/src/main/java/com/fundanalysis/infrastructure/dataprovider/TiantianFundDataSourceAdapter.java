@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fundanalysis.application.port.FundDataSourcePort;
 import com.fundanalysis.common.util.TradingDayUtil;
+import com.fundanalysis.config.FundAnalysisProperties;
 import com.fundanalysis.domain.model.FundHolding;
 import com.fundanalysis.domain.model.FundInfo;
 import com.fundanalysis.domain.model.FundNav;
@@ -78,6 +79,9 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     /** 交易日工具类 */
     private final TradingDayUtil tradingDayUtil;
 
+    /** 外部配置（指数代码映射、市场区域等，代码不写死业务数据） */
+    private final FundAnalysisProperties fundAnalysisProperties;
+
     /**
      * 全局共享的 Java 21 HttpClient 实例。
      * 连接超时设为30秒，使用宽松的 SSL 配置以兼容部分服务器的 TLS 问题。
@@ -117,12 +121,14 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     "生产环境如需与敏感数据服务通信，请使用默认 SSLContext。");
             return HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(30))
+                    .followRedirects(HttpClient.Redirect.NORMAL)
                     .sslContext(sslContext)
                     .build();
         } catch (Exception e) {
             log.warn("Failed to create custom SSL context, using default: {}", e.getMessage());
             return HttpClient.newBuilder()
                     .connectTimeout(Duration.ofSeconds(30))
+                    .followRedirects(HttpClient.Redirect.NORMAL)
                     .build();
         }
     }
@@ -131,8 +137,8 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     private volatile List<Map<String, String>> marketIndexCache;
     /** 大盘指数缓存最近一次更新的时间戳（毫秒） */
     private volatile long marketIndexCacheTime = 0;
-    /** 大盘指数缓存过期时间：30秒（前端10秒轮询，大部分请求命中缓存） */
-    private static final long MARKET_CACHE_TTL_MS = 30_000;
+    /** 大盘指数缓存过期时间：3秒（后台调度器每5秒刷新一次，需小于调度间隔才能保证每次都真的抓取） */
+    private static final long MARKET_CACHE_TTL_MS = 3_000;
 
     /** 共享的 OkHttp 客户端，避免每次请求重新创建 */
     private volatile okhttp3.OkHttpClient okHttpClient;
@@ -191,8 +197,8 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     /** 热门基金缓存最近更新时间戳 */
     private volatile long hotFundsCacheTime = 0;
 
-    /** 热门基金缓存过期时间：1分钟 */
-    private static final long HOT_FUNDS_CACHE_TTL_MS = 60_000;
+    /** 热门基金缓存过期时间：5分钟（rankhandler 冷连接首次请求约 2s，调大 TTL 降低重拉频率） */
+    private static final long HOT_FUNDS_CACHE_TTL_MS = 300_000;
 
     /**
      * 个股实时行情缓存
@@ -207,13 +213,6 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
 
     /** 个股行情缓存过期时间：15秒 */
     private static final long STOCK_QUOTE_CACHE_TTL_MS = 15_000;
-
-    /** 大宗商品数据缓存 */
-    private volatile List<Map<String, String>> commodityCache;
-    /** 大宗商品缓存最近更新时间戳 */
-    private volatile long commodityCacheTime = 0;
-    /** 大宗商品缓存过期时间：30秒 */
-    private static final long COMMODITY_CACHE_TTL_MS = 30_000;
 
     /**
      * 应用启动后异步预加载板块数据缓存。
@@ -257,6 +256,8 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     private static final String FUND_LIST_URL = "http://fund.eastmoney.com/js/fundcode_search.js";
     /** 基金历史净值查询接口地址（JSONP 格式） */
     private static final String NAV_API_URL = "http://api.fund.eastmoney.com/f10/lsjz";
+    /** 基金全量历史净值数据接口地址（一次性返回成立以来所有净值，取代lsjz分页抓取） */
+    private static final String PINGZHONGDATA_URL = "https://fund.eastmoney.com/pingzhongdata/%s.js";
     /** 日期格式化器，用于解析和格式化 yyyy-MM-dd 格式的日期字符串 */
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
@@ -317,7 +318,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                 String code = matcher.group(1);
                 String name = matcher.group(3);
                 String typeName = matcher.group(4);
-                Integer fundType = mapFundType(typeName);
+                Integer fundType = mapFundType(typeName, name);
 
                 FundInfo fund = new FundInfo(
                         null, code, name, fundType, typeName,
@@ -337,22 +338,66 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     }
 
     /**
+     * 按基金代码获取单只基金基本信息（用于按需补录）。
+     * <p>
+     * 从基金代码搜索 JavaScript 文件中匹配指定代码的行，
+     * 解析出基金名称和类型后封装为 {@link FundInfo}。
+     * </p>
+     *
+     * @param fundCode 基金代码（6位数字）
+     * @return 基金基本信息，未找到或获取失败时返回 null
+     */
+    @Override
+    public FundInfo fetchFundByCode(String fundCode) {
+        log.info("Fetching fund info for {} by code search", fundCode);
+        try {
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(FUND_LIST_URL))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String body = response.body();
+
+            Pattern pattern = Pattern.compile("\\[\"(\\d{6})\",\"([^\"]*)\",\"([^\"]*)\",\"([^\"]*)\"[^\\]]*\\]");
+            Matcher matcher = pattern.matcher(body);
+
+            while (matcher.find()) {
+                String code = matcher.group(1);
+                if (!fundCode.equals(code)) continue;
+
+                String name = matcher.group(3);
+                String typeName = matcher.group(4);
+                Integer fundType = mapFundType(typeName, name);
+
+                log.info("Found fund {}: {} ({})", code, name, typeName);
+                return new FundInfo(
+                        null, code, name, fundType, typeName,
+                        null, null, null, null,
+                        null, null, null, null, null,
+                        1, null, null, null
+                );
+            }
+
+            log.warn("Fund {} not found in East Money fund list", fundCode);
+        } catch (Exception e) {
+            log.error("Failed to fetch fund info for {}: {}", fundCode, e.getMessage());
+        }
+        return null;
+    }
+
+    /**
      * 获取指定基金的历史净值数据。
      * <p>
-     * 调用东方财富历史净值 API（JSONP 格式），分页获取数据。每页20条记录，
-     * 通过 pageIndex 递增翻页，最多获取200页（约4000条记录）。
-     * </p>
-     * <p>
-     * JSONP 响应处理：去除 jQuery({...}) 包装，提取纯 JSON 数据。
-     * 每页请求间添加150毫秒延迟，避免触发限流。
+     * 调用东方财富 pingzhongdata 静态接口，单次 HTTP 请求即可返回基金成立以来的全部历史净值数据，
+     * 取代原 lsjz 接口每页固定20条的分页抓取方式，将获取耗时从数秒级降至亚秒级。
      * </p>
      * <p>
      * 响应数据字段映射：
      * <ul>
-     *   <li>FSRQ -> 净值日期</li>
-     *   <li>DWJZ -> 单位净值（unitNav）</li>
-     *   <li>LJJZ -> 累计净值（cumNav）</li>
-     *   <li>JZZZL -> 日涨跌幅（dailyReturn）</li>
+     *   <li>Data_netWorthTrend -> 单位净值+日涨跌幅数组：x为毫秒时间戳，y为单位净值，equityReturn为日涨跌幅(%)</li>
+     *   <li>Data_ACWorthTrend -> 累计净值数组：[时间戳, 累计净值]</li>
      * </ul>
      * </p>
      *
@@ -362,71 +407,92 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
      */
     @Override
     public List<FundNav> fetchNavHistory(String fundCode, LocalDate startDate) {
-        log.info("Fetching NAV history for fund {}", fundCode);
+        log.info("Fetching NAV history for fund {} via pingzhongdata", fundCode);
         List<FundNav> navList = new ArrayList<>();
 
         try {
-            int pageIndex = 1;
-            int pageSize = 20;
-            boolean hasMore = true;
+            String url = String.format(PINGZHONGDATA_URL, fundCode);
 
-            while (hasMore && pageIndex <= 200) {
-                String url = String.format("%s?callback=jQuery&fundCode=%s&pageIndex=%d&pageSize=%d",
-                        NAV_API_URL, fundCode, pageIndex, pageSize);
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("Referer", "http://fundf10.eastmoney.com/")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .timeout(Duration.ofSeconds(10))
+                    .GET()
+                    .build();
 
-                HttpRequest request = HttpRequest.newBuilder()
-                        .uri(URI.create(url))
-                        .header("Referer", "http://fundf10.eastmoney.com/")
-                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                        .GET()
-                        .build();
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String js = response.body();
 
-                HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-                String responseBody = response.body();
-                // Strip JSONP callback wrapper: jQuery({...});
-                if (responseBody.startsWith("jQuery")) {
-                    int start = responseBody.indexOf('(');
-                    int end = responseBody.lastIndexOf(')');
-                    if (start > 0 && end > start) {
-                        responseBody = responseBody.substring(start + 1, end);
-                    }
-                }
-                JsonNode root = objectMapper.readTree(responseBody);
-                JsonNode data = root.get("Data");
-                if (data == null || data.isNull()) break;
-
-                JsonNode list = data.get("LSJZList");
-                if (list == null || !list.isArray() || list.isEmpty()) break;
-
-                for (JsonNode item : list) {
-                    String dateStr = item.get("FSRQ").asText();
-                    LocalDate navDate = LocalDate.parse(dateStr, DATE_FMT);
-
-                    if (startDate != null && navDate.isBefore(startDate)) {
-                        hasMore = false;
-                        break;
-                    }
-
-                    BigDecimal unitNav = parseBigDecimal(item.get("DWJZ").asText());
-                    BigDecimal cumNav = parseBigDecimal(item.get("LJJZ").asText());
-                    BigDecimal dailyReturn = parseBigDecimal(item.get("JZZZL").asText());
-
-                    if (unitNav != null) {
-                        navList.add(new FundNav(null, fundCode, navDate, unitNav, cumNav, dailyReturn, null));
-                    }
-                }
-
-                if (list.size() < pageSize) hasMore = false;
-                pageIndex++;
-                Thread.sleep(150);
+            String netWorthJson = extractJsArray(js, "Data_netWorthTrend");
+            String acWorthJson = extractJsArray(js, "Data_ACWorthTrend");
+            if (netWorthJson == null || netWorthJson.isEmpty()) {
+                log.warn("No netWorthTrend data for fund {}", fundCode);
+                return navList;
             }
 
-            log.info("Fetched {} NAV records for fund {}", navList.size(), fundCode);
+            // 累计净值索引：日期 -> 累计净值
+            Map<LocalDate, BigDecimal> cumNavMap = new HashMap<>();
+            if (acWorthJson != null && !acWorthJson.isEmpty()) {
+                JsonNode acArr = objectMapper.readTree(acWorthJson);
+                for (JsonNode pair : acArr) {
+                    if (pair.isArray() && pair.size() >= 2) {
+                        long ts = pair.get(0).asLong();
+                        BigDecimal cum = parseBigDecimal(pair.get(1).asText());
+                        if (cum != null) {
+                            cumNavMap.put(java.time.Instant.ofEpochMilli(ts)
+                                    .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate(), cum);
+                        }
+                    }
+                }
+            }
+
+            JsonNode trendArr = objectMapper.readTree(netWorthJson);
+            for (JsonNode item : trendArr) {
+                JsonNode xNode = item.get("x");
+                JsonNode yNode = item.get("y");
+                if (xNode == null || yNode == null) continue;
+
+                long ts = xNode.asLong();
+                LocalDate navDate = java.time.Instant.ofEpochMilli(ts)
+                        .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+
+                if (startDate != null && navDate.isBefore(startDate)) continue;
+
+                BigDecimal unitNav = parseBigDecimal(yNode.asText());
+                if (unitNav == null) continue;
+
+                BigDecimal cumNav = cumNavMap.get(navDate);
+                BigDecimal dailyReturn = null;
+                JsonNode retNode = item.get("equityReturn");
+                if (retNode != null && !retNode.isNull()) {
+                    dailyReturn = parseBigDecimal(retNode.asText());
+                }
+
+                navList.add(new FundNav(null, fundCode, navDate, unitNav, cumNav, dailyReturn, null));
+            }
+
+            // 按日期降序排列（最新在前），保持与原有接口返回顺序一致
+            navList.sort((a, b) -> b.navDate().compareTo(a.navDate()));
+            log.info("Fetched {} NAV records for fund {} in single request", navList.size(), fundCode);
         } catch (Exception e) {
-            log.error("Failed to fetch NAV for fund {}", fundCode, e);
+            log.error("Failed to fetch NAV for fund {} via pingzhongdata", fundCode, e);
         }
 
         return navList;
+    }
+
+    /**
+     * 从 JS 文件中提取指定变量的 JSON 数组内容。
+     *
+     * @param js      整个 JS 文件内容
+     * @param varName 变量名（如 Data_netWorthTrend）
+     * @return 正则提取出的数组 JSON 字符串（含方括号），变量不存在时返回 null
+     */
+    private String extractJsArray(String js, String varName) {
+        Matcher m = Pattern.compile(Pattern.quote(varName) + "\\s*=\\s*(\\[[\\s\\S]*?\\]);")
+                .matcher(js);
+        return m.find() ? m.group(1) : null;
     }
 
     /**
@@ -507,6 +573,10 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
      */
     @Override
     public List<FundHolding> fetchHoldings(String fundCode, String reportDate) {
+        return fetchHoldingsInternal(fundCode, reportDate, new HashSet<>());
+    }
+
+    private List<FundHolding> fetchHoldingsInternal(String fundCode, String reportDate, Set<String> visited) {
         log.info("Fetching holdings for fund {}", fundCode);
         List<FundHolding> holdings = new ArrayList<>();
 
@@ -529,7 +599,12 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             // 如果标准方式没有数据，尝试 QDII 基金的持仓获取
             if (body == null || body.isEmpty() || !body.contains("jjcc")) {
                 log.info("Standard holdings fetch failed for {}, trying QDII method", fundCode);
-                return fetchQDIIHoldings(fundCode);
+                List<FundHolding> qdiiResult = fetchQDIIHoldings(fundCode);
+                if (!qdiiResult.isEmpty()) {
+                    return qdiiResult;
+                }
+                // QDII 也无数据，可能是 ETF 联接基金，尝试穿透到目标 ETF 持仓
+                return fetchFeederFundHoldings(fundCode, visited);
             }
 
             // Parse HTML table rows: <td>stock code</td><td>stock name</td>...<td>holding ratio</td>
@@ -602,12 +677,105 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                 }
             }
 
+            if (holdings.isEmpty()) {
+                // 标准/QDII 解析均无数据，可能是 ETF 联接基金，尝试穿透到目标 ETF 持仓
+                return fetchFeederFundHoldings(fundCode, visited);
+            }
+
             log.info("Fetched {} holdings for fund {}", holdings.size(), fundCode);
         } catch (Exception e) {
             log.error("Failed to fetch holdings for fund {}", fundCode, e);
         }
 
         return holdings;
+    }
+
+    /**
+     * 获取 ETF 联接基金的穿透持仓数据。
+     *
+     * <p>ETF 联接基金（如 XX ETF 发起式联接）不直接持有股票，而是把绝大部分资产投资于其
+     * 跟踪的目标 ETF（通常占 90% 以上），因此股票持仓接口返回空。此时通过东方财富移动端接口
+     * 识别其目标 ETF 代码，并递归获取目标 ETF 的持仓数据，实现穿透展示。</p>
+     *
+     * @param fundCode 联接基金代码
+     * @param visited  已访问基金代码集合，防止循环穿透
+     * @return 穿透后的持仓数据列表，无关联 ETF 或获取失败时返回空列表
+     */
+    private List<FundHolding> fetchFeederFundHoldings(String fundCode, Set<String> visited) {
+        try {
+            if (!visited.add(fundCode)) {
+                log.warn("Feeder fund penetration cycle detected for fund {}", fundCode);
+                return Collections.emptyList();
+            }
+
+            String targetEtfCode = fetchFeederTargetEtfCode(fundCode);
+            if (targetEtfCode == null || targetEtfCode.isEmpty()) {
+                return Collections.emptyList();
+            }
+
+            log.info("Fund {} is an ETF feeder fund, penetrating target ETF {}", fundCode, targetEtfCode);
+
+            List<FundHolding> etfHoldings = fetchHoldingsInternal(targetEtfCode, null, visited);
+            if (etfHoldings.isEmpty()) {
+                log.warn("Target ETF {} has no holdings for feeder fund {}", targetEtfCode, fundCode);
+                return Collections.emptyList();
+            }
+
+            List<FundHolding> result = new ArrayList<>();
+            for (FundHolding holding : etfHoldings) {
+                result.add(new FundHolding(
+                        null, fundCode, holding.reportDate(),
+                        holding.stockCode(), holding.stockName(), holding.stockMarket(),
+                        holding.holdingRatio(), holding.reportType()));
+            }
+            log.info("Penetrated {} holdings from ETF {} for feeder fund {}", result.size(), targetEtfCode, fundCode);
+            return result;
+        } catch (Exception e) {
+            log.error("Failed to fetch feeder fund holdings for {}", fundCode, e);
+            return Collections.emptyList();
+        }
+    }
+
+    /**
+     * 通过东方财富移动端接口查询联接基金关联的目标 ETF 代码。
+     *
+     * <p>接口：fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition
+     * 响应中 {@code ETFCODE} 字段即为该联接基金投资的目标 ETF 代码（如 "159570"），
+     * 普通基金无该字段。</p>
+     *
+     * @param fundCode 联接基金代码
+     * @return 目标 ETF 代码；非联接基金或查询失败时返回 null
+     */
+    private String fetchFeederTargetEtfCode(String fundCode) {
+        try {
+            String url = String.format(
+                    "https://fundmobapi.eastmoney.com/FundMNewApi/FundMNInverstPosition?FCODE=%s&deviceid=abc&plat=Iphone&product=EFund&version=6.5.5",
+                    fundCode);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)")
+                    .header("Referer", "http://fund.eastmoney.com/")
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                log.warn("Failed to fetch target ETF for fund {}, status: {}", fundCode, response.statusCode());
+                return null;
+            }
+
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode datas = root.path("Datas");
+            String etfCode = datas.path("ETFCODE").asText("");
+            if (etfCode.isEmpty()) {
+                log.info("Fund {} is not an ETF feeder fund (no ETFCODE)", fundCode);
+            }
+            return etfCode.isEmpty() ? null : etfCode;
+        } catch (Exception e) {
+            log.warn("Failed to fetch target ETF code for fund {}: {}", fundCode, e.getMessage());
+            return null;
+        }
     }
 
     /**
@@ -653,21 +821,38 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             // 港股：5位数字代码（如 09988、00700）
             // A股：6位数字代码（如 600519）
 
-            // Pattern 1: 标准 HTML 表格格式
-            Pattern qdiiPattern = Pattern.compile(
-                    "<td[^>]*>.*?([A-Z]{1,5}|\\d{5,6}).*?</td>.*?<td[^>]*>.*?<a[^>]*>([^<]+)</a>.*?</td>.*?<td[^>]*>([\\d.]+)%</td>",
-                    Pattern.DOTALL);
-            Matcher matcher = qdiiPattern.matcher(body);
+            // Pattern 1: 标准 HTML 表格格式（逐行匹配，避免跨列错位）
+            Pattern qdiiRowPattern = Pattern.compile(
+                    "<tr[^>]*>(.*?)</tr>", Pattern.DOTALL);
+            Matcher rowMatcher = qdiiRowPattern.matcher(body);
 
-            while (matcher.find()) {
-                String stockCode = matcher.group(1).trim();
-                String stockName = matcher.group(2).trim();
-                BigDecimal ratio = parseBigDecimal(matcher.group(3));
+            while (rowMatcher.find()) {
+                String row = rowMatcher.group(1);
+                // 股票代码：必须出现在 <a href> 文本中，防止匹配到无关字母
+                Matcher codeMatcher = Pattern.compile(
+                        "<a[^>]*>([A-Z]{1,5}|\\d{5,6})</a>").matcher(row);
+                if (!codeMatcher.find()) continue;
+                String stockCode = codeMatcher.group(1);
+
+                // 股票名称：取第二个 <a> 的文本
+                Matcher aMatcher = Pattern.compile("<a[^>]*>([^<]+)</a>").matcher(row);
+                int aIndex = 0;
+                String stockName = null;
+                while (aMatcher.find()) {
+                    if (aIndex == 1) { stockName = aMatcher.group(1).trim(); break; }
+                    aIndex++;
+                }
+                if (stockName == null || stockName.isEmpty()) continue;
+
+                // 持仓比例：取最后一个带 % 的数字
+                BigDecimal ratio = null;
+                Matcher ratioMatcher = Pattern.compile("<td[^>]*>\\s*([\\d.]+)%").matcher(row);
+                while (ratioMatcher.find()) {
+                    ratio = parseBigDecimal(ratioMatcher.group(1));
+                }
 
                 if (ratio != null && ratio.compareTo(BigDecimal.ZERO) > 0) {
-                    // 确定市场类型
                     String market = determineMarket(stockCode);
-
                     FundHolding holding = new FundHolding(
                             null, fundCode, LocalDate.now(),
                             stockCode, stockName, market, ratio, 1);
@@ -864,6 +1049,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             TradingDayUtil.UsSession usSession = tradingDayUtil.getUsSession();
             String usSessionType;
             switch (usSession) {
+                case NIGHT -> usSessionType = "NIGHT";
                 case PRE_MARKET -> usSessionType = "PRE_MARKET";
                 case REGULAR -> usSessionType = "REGULAR";
                 case AFTER_HOURS -> usSessionType = "AFTER_HOURS";
@@ -1496,13 +1682,13 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
 
         try {
             String url = String.format(
-                    "http://fund.eastmoney.com/data/rankhandler.aspx?op=ph&dt=kf&ft=%s&rs=&gs=0&sc=%s&st=%s&pi=1&pn=%d",
+                    "https://fund.eastmoney.com/data/rankhandler.aspx?op=ph&dt=kf&ft=%s&rs=&gs=0&sc=%s&st=%s&pi=1&pn=%d",
                     fundType, sortField, sortType, pageSize);
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                    .header("Referer", "http://fund.eastmoney.com/data/fundranking.html")
+                    .header("Referer", "https://fund.eastmoney.com/data/fundranking.html")
                     .GET()
                     .build();
 
@@ -1527,8 +1713,9 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                         fund.put("fundName", fields[1]);
                         // fields[3] is NAV date
                         fund.put("navDate", fields.length > 3 ? fields[3] : "");
-                        // fields[17] is fund type code
-                        String typeCode = fields.length > 17 ? fields[17] : "";
+                        // rankhandler 接口不返回类型字段（fields[17] 是申购状态而非类型码），
+                        // 新设 T/D/美元份额该字段为空会导致类型显示"未知"，故按基金名称关键词推断类型
+                        String typeCode = String.valueOf(mapFundTypeByFundName(fields[1]));
                         fund.put("fundType", typeCode);
                         fund.put("fundTypeName", getFundTypeName(typeCode));
                         // Daily return
@@ -1616,49 +1803,17 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             return cached;
         }
 
-        // Try fetching from API
-        List<Map<String, String>> result = new ArrayList<>();
-        try {
-            String fs = "concept".equals(type) ? "m:90+t:3" : "m:90+t:2";
-            // pz=200 减少单次请求量，降低被限流概率
-            String url = String.format(
-                    "https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=200&po=1&np=1&fltt=2&invt=2&fid=f3&fs=%s&fields=f2,f3,f4,f12,f14",
-                    fs);
+        // Try Tencent rank API first (stable, no WAF issue), fallback to Eastmoney
+        List<Map<String, String>> result = fetchSectorFromTencent(type);
+        if (result.isEmpty()) {
+            result = fetchSectorFromEastmoney(type);
+        }
 
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                    .header("Referer", "https://quote.eastmoney.com/")
-                    .header("Accept", "application/json, text/plain, */*")
-                    .timeout(Duration.ofSeconds(15))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            String body = response.body();
-            if (body != null && !body.isBlank()) {
-                JsonNode root = objectMapper.readTree(body);
-                JsonNode data = root.get("data");
-                if (data != null && data.has("diff")) {
-                    for (JsonNode item : data.get("diff")) {
-                        Map<String, String> sector = new LinkedHashMap<>();
-                        sector.put("code", item.has("f12") ? item.get("f12").asText() : "");
-                        sector.put("name", item.has("f14") ? item.get("f14").asText() : "");
-                        sector.put("price", item.has("f2") ? item.get("f2").asText() : "-");
-                        sector.put("changePct", item.has("f3") ? item.get("f3").asText() : "-");
-                        sector.put("changeAmt", item.has("f4") ? item.get("f4").asText() : "-");
-                        result.add(sector);
-                    }
-                }
-            }
-            if (!result.isEmpty()) {
-                sectorCache.put(type, result);
-                sectorCacheTime.put(type, System.currentTimeMillis());
-                log.info("Fetched {} {} sectors", result.size(), type);
-                return result;
-            }
-        } catch (Exception e) {
-            log.warn("Failed to fetch {} sector performance: {}", type, e.getMessage());
+        if (!result.isEmpty()) {
+            sectorCache.put(type, result);
+            sectorCacheTime.put(type, System.currentTimeMillis());
+            log.info("Fetched {} {} sectors", result.size(), type);
+            return result;
         }
 
         // API failed or returned empty: return stale cache if available
@@ -1669,11 +1824,176 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
         return result;
     }
 
-    // 所有期望的大盘指数 secid
-    private static final Set<String> EXPECTED_INDEX_SECIDS = Set.of(
-            "1.000001", "0.399001", "0.399006", "1.000016", "1.000688",
-            "100.HSI", "124.HSTECH", "100.DJIA", "100.NDX", "100.SPX",
-            "100.KS11");
+    @Override
+    public Map<String, String> fetchMarketFundFlowSummary() {
+        Map<String, String> empty = Map.of(
+                "totalNetInflowWan", "0",
+                "totalInflowWan", "0",
+                "totalOutflowWan", "0",
+                "snapshotDate", "");
+        try {
+            // 行业板块互斥且覆盖全部两市股票，主力资金字段求和即为全市场口径
+            List<Map<String, String>> industries = fetchSectorPerformance("industry");
+            if (industries == null || industries.isEmpty()) {
+                return empty;
+            }
+            double netInflow = 0;
+            double inflow = 0;
+            double outflow = 0;
+            for (Map<String, String> s : industries) {
+                netInflow += parseWan(s.get("mainNetInflow"));
+                inflow += parseWan(s.get("mainInflow"));
+                outflow += parseWan(s.get("mainOutflow"));
+            }
+            String date = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+            Map<String, String> result = new LinkedHashMap<>();
+            result.put("totalNetInflowWan", String.valueOf(Math.round(netInflow)));
+            result.put("totalInflowWan", String.valueOf(Math.round(inflow)));
+            result.put("totalOutflowWan", String.valueOf(Math.round(outflow)));
+            result.put("snapshotDate", date);
+            log.info("两市主力资金汇总: 净流入{}万元 流入{}万元 流出{}万元",
+                    Math.round(netInflow), Math.round(inflow), Math.round(outflow));
+            return result;
+        } catch (Exception e) {
+            log.warn("Failed to fetch market fund flow summary: {}", e.getMessage());
+            return empty;
+        }
+    }
+
+    /** 解析资金字段（万元），"-" 或非法值按 0 处理 */
+    private double parseWan(String raw) {
+        if (raw == null) return 0;
+        try {
+            return Double.parseDouble(raw.trim());
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * 从腾讯自选股获取板块行情（行业/概念板块，涨跌齐备，全量分页）。
+     *
+     * <p>接口：proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank，本机稳定可用，
+     * 不会像东财 push2 那样被 WAF 拦截。概念板块约 800+ 个，行业板块几十个。</p>
+     */
+    private List<Map<String, String>> fetchSectorFromTencent(String type) {
+        List<Map<String, String>> result = new ArrayList<>();
+        try {
+            String boardType = "concept".equals(type) ? "gn" : "hy";
+            int offset = 0;
+            int total = Integer.MAX_VALUE;
+            int maxIterations = 8; // 每页 200，最多拉取 1600 条，足以覆盖全部板块
+            for (int i = 0; i < maxIterations && result.size() < total; i++) {
+                String url = String.format(
+                        "https://proxy.finance.qq.com/cgi/cgi-bin/rank/pt/getRank?board_type=%s&sort_type=priceRatio&direct=down&offset=%d&count=200",
+                        boardType, offset);
+
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                        .header("Referer", "https://gu.qq.com/")
+                        .header("Accept", "application/json, text/plain, */*")
+                        .timeout(Duration.ofSeconds(5))
+                        .GET()
+                        .build();
+
+                HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                String body = response.body();
+                if (body == null || body.isBlank()) break;
+                JsonNode root = objectMapper.readTree(body);
+                JsonNode data = root.get("data");
+                if (data == null) break;
+                if (data.has("total")) {
+                    total = data.get("total").asInt();
+                }
+                JsonNode list = data.get("rank_list");
+                if (list == null || !list.isArray() || list.isEmpty()) break;
+                int before = result.size();
+                for (JsonNode item : list) {
+                    Map<String, String> sector = new LinkedHashMap<>();
+                    sector.put("code", item.has("code") ? item.get("code").asText() : "");
+                    sector.put("name", item.has("name") ? item.get("name").asText() : "");
+                    sector.put("price", item.has("zxj") ? item.get("zxj").asText() : "-");
+                    sector.put("changePct", item.has("zdf") ? item.get("zdf").asText() : "-");
+                    sector.put("changeAmt", item.has("zd") ? item.get("zd").asText() : "-");
+                    // 主力资金流向（单位：万元，腾讯接口返回，正数净流入/负数净流出）
+                    sector.put("mainNetInflow", item.has("zljlr") ? item.get("zljlr").asText() : "-");
+                    sector.put("mainInflow", item.has("zllr") ? item.get("zllr").asText() : "-");
+                    sector.put("mainOutflow", item.has("zllc") ? item.get("zllc").asText() : "-");
+                    sector.put("turnoverRate", item.has("hsl") ? item.get("hsl").asText() : "-");
+                    // 领涨股信息（可选，用于前端增强展示）
+                    JsonNode lzg = item.get("lzg");
+                    if (lzg != null && lzg.has("name")) {
+                        sector.put("leader", lzg.get("name").asText());
+                    }
+                    result.add(sector);
+                }
+                if (result.size() == before) break; // 本页无新数据，防止死循环
+                offset += list.size();
+            }
+        } catch (Exception e) {
+            log.warn("Failed to fetch {} sector performance from Tencent: {}", type, e.getMessage());
+        }
+        return result;
+    }
+
+    /** 从东方财富获取板块行情（东财 push2 接口，可能被 WAF 拦截，作为兜底） */
+    private List<Map<String, String>> fetchSectorFromEastmoney(String type) {
+        List<Map<String, String>> result = new ArrayList<>();
+        try {
+            String fs = "concept".equals(type) ? "m:90+t:3" : "m:90+t:2";
+            // 分页拉取全量板块，避免只取到涨幅榜前列而漏掉下跌板块
+            int page = 1;
+            int total = Integer.MAX_VALUE;
+            int maxPages = 10; // 每页最多 200 条，10 页足够覆盖全部板块（含下跌板块）
+            while (page <= maxPages && result.size() < total) {
+                String url = String.format(
+                        "https://push2.eastmoney.com/api/qt/clist/get?pn=%d&pz=200&po=1&np=1&fltt=2&invt=2&fid=f3&fs=%s&fields=f2,f3,f4,f12,f14",
+                        page, fs);
+
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                        .header("Referer", "https://quote.eastmoney.com/")
+                        .header("Accept", "application/json, text/plain, */*")
+                        .timeout(Duration.ofSeconds(5))
+                        .GET()
+                        .build();
+
+                HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                String body = response.body();
+                if (body == null || body.isBlank()) break;
+                JsonNode root = objectMapper.readTree(body);
+                JsonNode data = root.get("data");
+                if (data == null) break;
+                if (data.has("total")) {
+                    total = data.get("total").asInt();
+                }
+                JsonNode diff = data.get("diff");
+                if (diff == null || diff.isEmpty()) break;
+                int before = result.size();
+                for (JsonNode item : diff) {
+                    Map<String, String> sector = new LinkedHashMap<>();
+                    sector.put("code", item.has("f12") ? item.get("f12").asText() : "");
+                    sector.put("name", item.has("f14") ? item.get("f14").asText() : "");
+                    sector.put("price", item.has("f2") ? item.get("f2").asText() : "-");
+                    sector.put("changePct", item.has("f3") ? item.get("f3").asText() : "-");
+                    sector.put("changeAmt", item.has("f4") ? item.get("f4").asText() : "-");
+                    // 资金字段占位（东财本环境常被拦截，且 fields 未请求资金数据，统一以 "-" 兜底）
+                    sector.put("mainNetInflow", "-");
+                    sector.put("mainInflow", "-");
+                    sector.put("mainOutflow", "-");
+                    sector.put("turnoverRate", "-");
+                    result.add(sector);
+                }
+                if (result.size() == before) break; // 本页无新数据，防止死循环
+                page++;
+            }
+        } catch (Exception e) {
+            log.warn("Failed to fetch {} sector performance from Eastmoney: {}", type, e.getMessage());
+        }
+        return result;
+    }
 
     @Override
     public List<Map<String, String>> fetchMarketIndices() {
@@ -1681,350 +2001,121 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             return marketIndexCache;
         }
 
+        // 期望的全市场指数 secid 来自外部配置（fund.analysis.index-code.expected-secids），代码不写死具体指数
+        Set<String> expectedIndexSecids = new HashSet<>(fundAnalysisProperties.getIndexCode().getExpectedSecids());
         List<Map<String, String>> result = new ArrayList<>();
+
+        // 腾讯首次尝试：一次请求即可拿到全部指数，本机约 300ms 稳定返回
+        Set<String> missingSecids = new HashSet<>(expectedIndexSecids);
         try {
-            String url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2"
-                    + "&fields=f2,f3,f4,f6,f12,f13,f14"
-                    + "&secids=1.000001,0.399001,0.399006,1.000016,1.000688,100.HSI,124.HSTECH,100.DJIA,100.NDX,100.SPX,100.KS11";
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                    .header("Referer", "https://quote.eastmoney.com/")
-                    .timeout(Duration.ofSeconds(3))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            String body = response.body();
-            if (body != null && !body.isBlank()) {
-                JsonNode root = objectMapper.readTree(body);
-                JsonNode data = root.get("data");
-                if (data != null && data.has("diff")) {
-                    JsonNode diff = data.get("diff");
-                    for (JsonNode item : diff) {
-                        Map<String, String> index = new LinkedHashMap<>();
-                        String market = item.has("f13") ? item.get("f13").asText() : "";
-                        String code = item.has("f12") ? item.get("f12").asText() : "";
-                        index.put("secid", market + "." + code);
-                        index.put("code", code);
-                        index.put("name", item.has("f14") ? item.get("f14").asText() : "");
-                        index.put("price", item.has("f2") ? item.get("f2").asText() : "-");
-                        index.put("changePct", item.has("f3") ? item.get("f3").asText() : "-");
-                        index.put("changeAmt", item.has("f4") ? item.get("f4").asText() : "-");
-                        index.put("amount", item.has("f6") ? item.get("f6").asText() : "-");
-                        result.add(index);
-                    }
+            List<Map<String, String>> tencentResult = fetchMarketIndicesFromTencent();
+            if (!tencentResult.isEmpty()) {
+                Set<String> fetchedSecids = new HashSet<>();
+                for (Map<String, String> index : tencentResult) {
+                    result.add(index);
+                    fetchedSecids.add(index.get("secid"));
                 }
-            }
-            if (!result.isEmpty()) {
-                log.info("Fetched {} market indices from East Money", result.size());
+                missingSecids.removeAll(fetchedSecids);
+                if (missingSecids.isEmpty()) {
+                    log.info("Fetched all {} market indices from Tencent (primary)", result.size());
+                } else {
+                    log.info("Fetched {} market indices from Tencent, still missing {}: {}",
+                            result.size(), missingSecids.size(), missingSecids);
+                }
             }
         } catch (Exception e) {
-            log.warn("East Money market API failed, trying Tencent fallback: {}", e.getMessage());
+            log.warn("Tencent market indices failed, trying East Money: {}", e.getMessage());
         }
 
-        // 检查缺失的指数，用腾讯数据补充
-        Set<String> fetchedSecids = result.stream()
-                .map(i -> i.get("secid"))
-                .collect(Collectors.toSet());
-        Set<String> missingSecids = new HashSet<>(EXPECTED_INDEX_SECIDS);
-        missingSecids.removeAll(fetchedSecids);
-
-        if (!missingSecids.isEmpty()) {
-            log.info("Missing {} indices from East Money, trying Tencent fallback: {}", missingSecids.size(), missingSecids);
-            try {
-                List<Map<String, String>> tencentResult = fetchMarketIndicesFromTencent();
-                if (!tencentResult.isEmpty()) {
-                    // 只补充缺失的指数
-                    for (Map<String, String> index : tencentResult) {
-                        if (missingSecids.contains(index.get("secid"))) {
-                            result.add(index);
-                        }
-                    }
-                    log.info("补充了 {} 个指数 from Tencent", tencentResult.stream()
-                            .filter(i -> missingSecids.contains(i.get("secid"))).count());
-                }
-            } catch (Exception e) {
-                log.warn("Tencent fallback failed: {}", e.getMessage());
-            }
-        }
-
-        // 如果仍然完全没有数据，尝试全部从腾讯获取
-        if (result.isEmpty()) {
-            try {
-                result = fetchMarketIndicesFromTencent();
-                if (!result.isEmpty()) {
-                    log.info("Fetched all {} market indices from Tencent (full fallback)", result.size());
-                }
-            } catch (Exception e) {
-                log.error("Failed to fetch market indices from all sources", e);
-            }
-        }
-
-        // 补充韩国指数（如果仍然缺失，使用新浪财经）
-        if (!result.isEmpty()) {
-            boolean hasKospi = result.stream().anyMatch(i -> "100.KS11".equals(i.get("secid")));
-
-            if (!hasKospi) {
+        // 海外指数（如韩国 KOSPI）优先用新浪补充（快且稳定，约 100ms），
+        // 避免进入东财补充后被 WAF 拦截还要白等重试；
+        // 海外指数定义来自外部配置（fund.analysis.index-code.overseas-indices）
+        for (FundAnalysisProperties.IndexMapping overseas : fundAnalysisProperties.getIndexCode().getOverseasIndices()) {
+            String overseasSecid = overseas.getTarget();
+            if (missingSecids.contains(overseasSecid)) {
                 try {
-                    List<Map<String, String>> overseas = fetchOverseasIndicesFromSina();
-                    for (Map<String, String> index : overseas) {
-                        String secid = index.get("secid");
-                        if ("100.KS11".equals(secid) && !hasKospi) {
-                            result.add(index);
-                        }
+                    List<Map<String, String>> overseasList = fetchOverseasIndicesFromSina();
+                    boolean hasOverseas = overseasList.stream().anyMatch(i -> overseasSecid.equals(i.get("secid")));
+                    if (hasOverseas) {
+                        result.addAll(overseasList);
+                        missingSecids.remove(overseasSecid);
                     }
-                } catch (Exception e) {
-                    log.warn("Failed to fetch overseas indices: {}", e.getMessage());
+                } catch (Exception ex) {
+                    log.warn("Failed to fetch overseas index {} via Sina: {}", overseasSecid, ex.getMessage());
                 }
             }
         }
 
+        // 缺失的指数用东财补充（本机被 WAF 拦截时仅作兜底，正常情况下东财即可覆盖）
+        if (!missingSecids.isEmpty()) {
+            Set<String> stillMissing = new HashSet<>(missingSecids);
+            try {
+                String url = "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2"
+                        + "&fields=f2,f3,f4,f6,f12,f13,f14"
+                        + "&secids=" + String.join(",", missingSecids);
+
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(url))
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                        .header("Referer", "https://quote.eastmoney.com/")
+                        .timeout(Duration.ofSeconds(3))
+                        .GET()
+                        .build();
+
+                HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+                String body = response.body();
+                if (body != null && !body.isBlank()) {
+                    JsonNode root = objectMapper.readTree(body);
+                    JsonNode data = root.get("data");
+                    if (data != null && data.has("diff")) {
+                        JsonNode diff = data.get("diff");
+                        for (JsonNode item : diff) {
+                            String market = item.has("f13") ? item.get("f13").asText() : "";
+                            String code = item.has("f12") ? item.get("f12").asText() : "";
+                            String secid = market + "." + code;
+                            if (!missingSecids.contains(secid)) continue;
+                            Map<String, String> index = new LinkedHashMap<>();
+                            index.put("secid", secid);
+                            index.put("code", code);
+                            index.put("name", item.has("f14") ? item.get("f14").asText() : "");
+                            index.put("price", item.has("f2") ? item.get("f2").asText() : "-");
+                            index.put("changePct", item.has("f3") ? item.get("f3").asText() : "-");
+                            index.put("changeAmt", item.has("f4") ? item.get("f4").asText() : "-");
+                            // f6 为成交额：A股指数（市场 1/0）返回单位是万元，海外指数（市场 100/124）单位及量级与A股不一致，
+                            // 值会异常巨大（如美股数十万亿），统一置空避免前端误展示或误汇总
+                            String amount = item.has("f6") ? item.get("f6").asText() : "-";
+                            if ("100".equals(market) || "124".equals(market)) {
+                                amount = "-";
+                            }
+                            index.put("amount", amount);
+                            result.add(index);
+                            stillMissing.remove(secid);
+                        }
+                    }
+                }
+                if (!stillMissing.isEmpty()) {
+                    log.info("Filled {} indices from East Money, still missing {}: {}",
+                            missingSecids.size() - stillMissing.size(), stillMissing.size(), stillMissing);
+                } else {
+                    log.info("Filled all missing indices from East Money");
+                }
+            } catch (Exception e) {
+                log.warn("East Money market API failed: {}", e.getMessage());
+            }
+        }
+
         if (!result.isEmpty()) {
+            // A股成交额统计指数 secid 集合来自外部配置（fund.analysis.index-code.cn-amount-secids），
+            // 为上榜指数统一标记 cnAmount=true，供前端汇总沪深两市实时成交额使用
+            Set<String> cnAmountSecids = new HashSet<>(fundAnalysisProperties.getIndexCode().getCnAmountSecids());
+            for (Map<String, String> index : result) {
+                index.put("cnAmount", cnAmountSecids.contains(index.get("secid")) ? "true" : "false");
+            }
             marketIndexCache = result;
             marketIndexCacheTime = System.currentTimeMillis();
         }
 
         return result;
-    }
-
-    /**
-     * 获取商品期货行情（黄金、白银、石油等）
-     * 使用腾讯 API 获取国际商品期货数据，同时计算国内人民币金价/银价
-     */
-    public List<Map<String, String>> fetchCommodities() {
-        // Return cache if still valid
-        if (commodityCache != null && System.currentTimeMillis() - commodityCacheTime < COMMODITY_CACHE_TTL_MS) {
-            return commodityCache;
-        }
-
-        List<Map<String, String>> result = new ArrayList<>();
-        try {
-            // 腾讯 API 商品代码 - 贵金属、能源、有色金属、农产品
-            // hf_XAU/hf_XAG: 伦敦金/银; hf_GC/hf_SI: COMEX金/银; hf_CL/hf_OIL: WTI/布伦特原油
-            // hf_HG: COMEX铜; hf_NG: 天然气; hf_CAD/hf_AHD/hf_NID/hf_PBD/hf_SND: LME铜/铝/镍/铅/锡
-            // hf_C/hf_S/hf_W: CBOT玉米/大豆/小麦; hf_SM/hf_BO: 豆粕/豆油
-            String codes = "hf_XAU,hf_XAG,hf_GC,hf_SI,hf_CL,hf_OIL,hf_HG,hf_NG,"
-                    + "hf_CAD,hf_AHD,hf_NID,hf_PBD,hf_SND,"
-                    + "hf_C,hf_S,hf_W,hf_SM,hf_BO";
-            String url = "http://qt.gtimg.cn/q=" + codes;
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .header("User-Agent", "Mozilla/5.0")
-                    .timeout(Duration.ofSeconds(5))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            String body = response.body();
-            if (body == null || body.isBlank()) return result;
-
-            // 商品代码到中文名称的映射
-            Map<String, String> nameMap = Map.ofEntries(
-                    Map.entry("hf_XAU", "伦敦金"),
-                    Map.entry("hf_XAG", "伦敦银"),
-                    Map.entry("hf_GC", "COMEX黄金"),
-                    Map.entry("hf_SI", "COMEX白银"),
-                    Map.entry("hf_CL", "WTI原油"),
-                    Map.entry("hf_OIL", "布伦特原油"),
-                    Map.entry("hf_HG", "COMEX铜"),
-                    Map.entry("hf_NG", "天然气"),
-                    Map.entry("hf_CAD", "LME铜"),
-                    Map.entry("hf_AHD", "LME铝"),
-                    Map.entry("hf_NID", "LME镍"),
-                    Map.entry("hf_PBD", "LME铅"),
-                    Map.entry("hf_SND", "LME锡"),
-                    Map.entry("hf_C", "CBOT玉米"),
-                    Map.entry("hf_S", "CBOT大豆"),
-                    Map.entry("hf_W", "CBOT小麦"),
-                    Map.entry("hf_SM", "CBOT豆粕"),
-                    Map.entry("hf_BO", "CBOT豆油")
-            );
-
-            // 分类映射
-            Map<String, String> categoryMap = Map.ofEntries(
-                    Map.entry("hf_XAU", "precious"),
-                    Map.entry("hf_XAG", "precious"),
-                    Map.entry("hf_GC", "precious"),
-                    Map.entry("hf_SI", "precious"),
-                    Map.entry("hf_CL", "energy"),
-                    Map.entry("hf_OIL", "energy"),
-                    Map.entry("hf_NG", "energy"),
-                    Map.entry("hf_HG", "metal"),
-                    Map.entry("hf_CAD", "metal"),
-                    Map.entry("hf_AHD", "metal"),
-                    Map.entry("hf_NID", "metal"),
-                    Map.entry("hf_PBD", "metal"),
-                    Map.entry("hf_SND", "metal"),
-                    Map.entry("hf_C", "agriculture"),
-                    Map.entry("hf_S", "agriculture"),
-                    Map.entry("hf_W", "agriculture"),
-                    Map.entry("hf_SM", "agriculture"),
-                    Map.entry("hf_BO", "agriculture")
-            );
-
-            // 先解析所有国际商品，同时记录伦敦金/银价格用于换算
-            double xauPrice = 0, xauPrev = 0, xagPrice = 0, xagPrev = 0;
-            String xauTime = "", xauChangePct = "0", xagChangePct = "0";
-
-            String[] lines = body.split(";");
-            for (String line : lines) {
-                // 格式: v_hf_GC="price,changePct,prevClose,open,high,low,time,..."
-                int eqIdx = line.indexOf('=');
-                if (eqIdx < 0) continue;
-
-                String varName = line.substring(0, eqIdx).trim();
-                String code = varName.replace("v_", "");
-                if (!nameMap.containsKey(code)) continue;
-
-                int start = line.indexOf('"');
-                int end = line.lastIndexOf('"');
-                if (start < 0 || end <= start) continue;
-
-                String data = line.substring(start + 1, end);
-                String[] fields = data.split(",");
-                if (fields.length < 7) continue;
-
-                try {
-                    Map<String, String> item = new HashMap<>();
-                    item.put("secid", code);
-                    item.put("code", code);
-                    item.put("name", nameMap.get(code));
-                    item.put("price", fields[0]);
-                    item.put("changePct", fields[1]);
-                    // fields[7] 是前结算价，用它计算涨跌额才能和 changePct 符号一致
-                    item.put("changeAmt", fields.length > 7 ? String.format("%.2f", Double.parseDouble(fields[0]) - Double.parseDouble(fields[7])) : "0.00");
-                    item.put("prevClose", fields.length > 7 ? fields[7] : fields[2]);
-                    item.put("open", fields[3]);
-                    item.put("high", fields[4]);
-                    item.put("low", fields[5]);
-                    item.put("time", fields[6]);
-                    item.put("category", categoryMap.getOrDefault(code, "other"));
-                    result.add(item);
-
-                    // 记录伦敦金/银价格（fields[7] 是前结算价）
-                    if ("hf_XAU".equals(code)) {
-                        xauPrice = Double.parseDouble(fields[0]);
-                        xauPrev = fields.length > 7 ? Double.parseDouble(fields[7]) : Double.parseDouble(fields[2]);
-                        xauTime = fields[6];
-                        xauChangePct = fields[1];
-                    } else if ("hf_XAG".equals(code)) {
-                        xagPrice = Double.parseDouble(fields[0]);
-                        xagPrev = fields.length > 7 ? Double.parseDouble(fields[7]) : Double.parseDouble(fields[2]);
-                        xagChangePct = fields[1];
-                    }
-                } catch (NumberFormatException ignored) {}
-            }
-
-            // 获取美元人民币汇率，计算国内金价（元/克）
-            // 1盎司 = 31.1035克
-            try {
-                double usdcny = fetchUsdcnyRate();
-                if (usdcny > 0 && xauPrice > 0) {
-                    // 国内金价 = 伦敦金价(美元/盎司) × 汇率 / 31.1035
-                    double domesticGold = xauPrice * usdcny / 31.1035;
-                    double domesticGoldPrev = xauPrev * usdcny / 31.1035;
-
-                    Map<String, String> goldCny = new HashMap<>();
-                    goldCny.put("secid", "CNY_GOLD");
-                    goldCny.put("code", "CNY_GOLD");
-                    goldCny.put("name", "国内金价");
-                    goldCny.put("price", String.format("%.2f", domesticGold));
-                    goldCny.put("changePct", xauChangePct);  // 涨跌幅与国际金价一致
-                    goldCny.put("changeAmt", String.format("%.2f", domesticGold - domesticGoldPrev));
-                    goldCny.put("prevClose", String.format("%.2f", domesticGoldPrev));
-                    goldCny.put("open", "-");
-                    goldCny.put("high", "-");
-                    goldCny.put("low", "-");
-                    goldCny.put("time", xauTime);
-                    goldCny.put("category", "precious");
-                    goldCny.put("unit", "元/克");
-                    // 插入到伦敦金之后
-                    int insertIdx = result.indexOf(result.stream().filter(i -> "hf_XAU".equals(i.get("code"))).findFirst().orElse(null));
-                    if (insertIdx >= 0) {
-                        result.add(insertIdx + 1, goldCny);
-                    } else {
-                        result.add(0, goldCny);
-                    }
-
-                    // 国内银价
-                    if (xagPrice > 0) {
-                        double domesticSilver = xagPrice * usdcny / 31.1035;
-                        double domesticSilverPrev = xagPrev * usdcny / 31.1035;
-
-                        Map<String, String> silverCny = new HashMap<>();
-                        silverCny.put("secid", "CNY_SILVER");
-                        silverCny.put("code", "CNY_SILVER");
-                        silverCny.put("name", "国内银价");
-                        silverCny.put("price", String.format("%.2f", domesticSilver));
-                        silverCny.put("changePct", xagChangePct);  // 涨跌幅与国际银价一致
-                        silverCny.put("changeAmt", String.format("%.2f", domesticSilver - domesticSilverPrev));
-                        silverCny.put("prevClose", String.format("%.2f", domesticSilverPrev));
-                        silverCny.put("open", "-");
-                        silverCny.put("high", "-");
-                        silverCny.put("low", "-");
-                        silverCny.put("time", xauTime);
-                        silverCny.put("category", "precious");
-                        silverCny.put("unit", "元/克");
-                        int insertIdx2 = result.indexOf(result.stream().filter(i -> "hf_XAG".equals(i.get("code"))).findFirst().orElse(null));
-                        if (insertIdx2 >= 0) {
-                            result.add(insertIdx2 + 1, silverCny);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                log.warn("Failed to calculate domestic gold/silver price: {}", e.getMessage());
-            }
-
-            log.info("Fetched {} commodity prices", result.size());
-        } catch (Exception e) {
-            log.error("Failed to fetch commodity data", e);
-        }
-
-        // Update cache
-        if (!result.isEmpty()) {
-            commodityCache = result;
-            commodityCacheTime = System.currentTimeMillis();
-        }
-
-        return result;
-    }
-
-    /**
-     * 获取美元人民币汇率（通过新浪 API）
-     */
-    private double fetchUsdcnyRate() {
-        try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create("https://hq.sinajs.cn/list=fx_susdcny"))
-                    .header("User-Agent", "Mozilla/5.0")
-                    .header("Referer", "https://finance.sina.com.cn")
-                    .timeout(Duration.ofSeconds(5))
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
-            String body = response.body();
-            // 格式: var hq_str_fx_susdcny="time,buy,sell,high,low,...";
-            if (body != null && body.contains("\"")) {
-                int start = body.indexOf('"');
-                int end = body.lastIndexOf('"');
-                if (start >= 0 && end > start) {
-                    String data = body.substring(start + 1, end);
-                    String[] fields = data.split(",");
-                    if (fields.length > 1) {
-                        double rate = Double.parseDouble(fields[1]); // 买入价
-                        log.debug("USD/CNY rate: {}", rate);
-                        return rate;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            log.warn("Failed to fetch USD/CNY rate: {}", e.getMessage());
-        }
-        return 0;
     }
 
     /**
@@ -2038,20 +2129,28 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
      * @return 韩国KOSPI指数
      */
     private List<Map<String, String>> fetchOverseasIndicesFromSina() {
+        // 新浪财经对单个海外指数请求快速稳定（本机已验证可达，约 100ms 内返回），
+        // 东财 push2 接口在本机环境会被 WAF 拦截且自带 2 次重试等待，故先新浪、东财仅兜底。
+        List<Map<String, String>> result2 = fetchOverseasIndicesFromSinaFallback();
+        if (!result2.isEmpty()) {
+            return result2;
+        }
+
+        // 海外指数定义来自外部配置（fund.analysis.index-code.overseas-indices）
+        List<FundAnalysisProperties.IndexMapping> overseasMappings = fundAnalysisProperties.getIndexCode().getOverseasIndices();
         List<Map<String, String>> result = new ArrayList<>();
-        // 使用东方财富 API 获取韩国指数
-        String[][] indices = {
-            {"100.KS11", "KS11", "韩国KOSPI"}
-        };
 
         // 使用 OkHttp（与 AI 模块相同），解决 Windows SSL/TLS 握手问题
         okhttp3.OkHttpClient okClient = getOrCreateOkHttpClient();
 
-        for (String[] indexInfo : indices) {
+        for (FundAnalysisProperties.IndexMapping indexInfo : overseasMappings) {
+            String secid = indexInfo.getTarget();
+            String code = indexInfo.getTarget().split("\\.").length > 1
+                    ? indexInfo.getTarget().split("\\.")[1] : indexInfo.getTarget();
+            String name = indexInfo.getName();
             // 重试最多 2 次（东方财富 API 连接不稳定）
             for (int retry = 0; retry < 2; retry++) {
                 try {
-                    String secid = indexInfo[0];
                     String url = "https://push2.eastmoney.com/api/qt/stock/get?secid=" + secid
                             + "&fields=f43,f44,f45,f46,f58,f60,f169,f170";
 
@@ -2074,9 +2173,9 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     if (data == null) continue;
 
                     Map<String, String> index = new LinkedHashMap<>();
-                    index.put("secid", indexInfo[0]);
-                    index.put("code", indexInfo[1]);
-                    index.put("name", indexInfo[2]);
+                    index.put("secid", secid);
+                    index.put("code", code);
+                    index.put("name", name);
 
                     // 东方财富 API 返回的值需要除以 100
                     double price = data.has("f43") ? data.get("f43").asDouble() / 100.0 : 0;
@@ -2091,7 +2190,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     result.add(index);
                     break; // 成功，跳出重试循环
                 } catch (Exception e) {
-                    log.warn("Retry {}/2 failed to fetch {} from East Money: {}", retry + 1, indexInfo[2], e.getMessage());
+                    log.warn("Retry {}/2 failed to fetch {} from East Money: {}", retry + 1, name, e.getMessage());
                     if (retry < 1) {
                         try { Thread.sleep(500); } catch (InterruptedException ignored) {}
                     }
@@ -2111,13 +2210,23 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     /**
      * 新浪财经 API 回退方案，当东方财富 API 不可用时使用。
      *
-     * @return 韩国KOSPI指数
+     * @return 海外指数（如韩国KOSPI）行情
      */
     private List<Map<String, String>> fetchOverseasIndicesFromSinaFallback() {
         List<Map<String, String>> result = new ArrayList<>();
-        String[][] indices = {
-            {"b_KOSPI", "100.KS11", "韩国KOSPI"}
-        };
+        // 海外指数（新浪代码 → 东财 secid + 名称）来自外部配置（fund.analysis.index-code.overseas-indices），
+        // 代码不写死具体指数
+        List<FundAnalysisProperties.IndexMapping> overseasMappings = fundAnalysisProperties.getIndexCode().getOverseasIndices();
+        if (overseasMappings.isEmpty()) return result;
+
+        // 新浪接口使用 code 字段（如 b_KOSPI）；其余字段从配置映射读取
+        String[][] indices = new String[overseasMappings.size()][3];
+        for (int i = 0; i < overseasMappings.size(); i++) {
+            FundAnalysisProperties.IndexMapping m = overseasMappings.get(i);
+            indices[i][0] = m.getCode();
+            indices[i][1] = m.getTarget();
+            indices[i][2] = m.getName();
+        }
         String codes = String.join(",", java.util.Arrays.stream(indices).map(i -> i[0]).toList());
         try {
             String url = "https://hq.sinajs.cn/list=" + codes;
@@ -2167,7 +2276,15 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
 
     private List<Map<String, String>> fetchMarketIndicesFromTencent() throws Exception {
         List<Map<String, String>> result = new ArrayList<>();
-        String codes = "sh000001,sz399001,sz399006,sh000016,sh000688,hkHSI,hkHSTECH,us.DJI,us.IXIC,us.INX,kri_KS11";
+
+        // 腾讯指数代码及其 secid/名称映射全部来自外部配置（fund.analysis.index-code.tencent-mappings），
+        // 代码不写死具体指数及展示名称
+        List<FundAnalysisProperties.IndexMapping> mappings = fundAnalysisProperties.getIndexCode().getTencentMappings();
+        if (mappings.isEmpty()) return result;
+
+        String codes = mappings.stream()
+                .map(FundAnalysisProperties.IndexMapping::getCode)
+                .collect(Collectors.joining(","));
         String url = "http://qt.gtimg.cn/q=" + codes;
 
         HttpRequest request = HttpRequest.newBuilder()
@@ -2184,23 +2301,13 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
         // Tencent format: v_code="fields~separated~by~tilde"
         // Fields: 1=name, 3=price, 4=yesterdayClose, 5=open, 31=changeAmt, 32=changePct
         String[] lines = body.split(";");
-        // secid mapping for trend/minute APIs
-        Map<String, String> secidMap = Map.ofEntries(
-                Map.entry("sh000001", "1.000001"), Map.entry("sz399001", "0.399001"),
-                Map.entry("sz399006", "0.399006"),
-                Map.entry("sh000016", "1.000016"), Map.entry("sh000688", "1.000688"),
-                Map.entry("hkHSI", "100.HSI"), Map.entry("hkHSTECH", "124.HSTECH"),
-                Map.entry("us.DJI", "100.DJIA"), Map.entry("us.IXIC", "100.NDX"),
-                Map.entry("us.INX", "100.SPX"),
-                Map.entry("kri_KS11", "100.KS11"));
-        Map<String, String> nameMap = Map.ofEntries(
-                Map.entry("sh000001", "上证指数"), Map.entry("sz399001", "深证成指"),
-                Map.entry("sz399006", "创业板指"),
-                Map.entry("sh000016", "上证50"), Map.entry("sh000688", "科创50"),
-                Map.entry("hkHSI", "恒生指数"), Map.entry("hkHSTECH", "恒生科技"),
-                Map.entry("us.DJI", "道琼斯"), Map.entry("us.IXIC", "纳斯达克"),
-                Map.entry("us.INX", "标普500"),
-                Map.entry("kri_KS11", "韩国KOSPI"));
+        // 由外部配置构建 secid 与展示名称映射
+        Map<String, String> secidMap = new HashMap<>();
+        Map<String, String> nameMap = new HashMap<>();
+        for (FundAnalysisProperties.IndexMapping m : mappings) {
+            secidMap.put(m.getCode(), m.getTarget());
+            nameMap.put(m.getCode(), m.getName() != null && !m.getName().isBlank() ? m.getName() : m.getCode());
+        }
 
         for (String line : lines) {
             line = line.trim();
@@ -2222,7 +2329,13 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             index.put("price", f.length > 3 ? f[3] : "-");
             index.put("changePct", f.length > 32 ? f[32] : "-");
             index.put("changeAmt", f.length > 31 ? f[31] : "-");
-            index.put("amount", f.length > 37 ? f[37] : "-");
+            // 腾讯 f37 字段对海外指数返回的量级与A股不一致（如美股数十万亿），统一置空避免前端误展示或误汇总
+            String amount = f.length > 37 ? f[37] : "-";
+            String market = secid.contains(".") ? secid.substring(0, secid.indexOf(".")) : "";
+            if ("100".equals(market) || "124".equals(market)) {
+                amount = "-";
+            }
+            index.put("amount", amount);
             result.add(index);
         }
         return result;
@@ -2236,7 +2349,20 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             return cached.data();
         }
 
+        // 腾讯 fqkline 快速稳定，东财 push2his 在本机被 WAF 拦截，故腾讯优先、东财仅作兜底
         List<Map<String, String>> result = new ArrayList<>();
+        try {
+            result = fetchKlineFromTencent(secid, days);
+            if (!result.isEmpty()) {
+                klineCache.put(cacheKey, new CachedKline(result, System.currentTimeMillis()));
+                log.info("Fetched {} kline records for {} ({} days)", result.size(), secid, days);
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("Tencent kline failed for {}: {}", secid, e.getMessage());
+        }
+
+        // 兜底：East Money（本机常被 WAF 拦截，仅当腾讯异常时使用）
         try {
             LocalDate endDate = LocalDate.now();
             LocalDate startDate = endDate.minusDays(days);
@@ -2253,6 +2379,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .header("Referer", "https://quote.eastmoney.com/")
+                    .timeout(Duration.ofSeconds(3))
                     .GET()
                     .build();
 
@@ -2279,8 +2406,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             klineCache.put(cacheKey, new CachedKline(result, System.currentTimeMillis()));
             log.info("Fetched {} kline records for {} ({} days)", result.size(), secid, days);
         } catch (Exception e) {
-            log.warn("East Money kline failed for {}, trying Tencent: {}", secid, e.getMessage());
-            result = fetchKlineFromTencent(secid, days);
+            log.warn("East Money kline failed for {}: {}", secid, e.getMessage());
         }
         return result;
     }
@@ -2343,23 +2469,111 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
         return result;
     }
 
-    // Map East Money secid to Tencent code for trend/minute APIs
-    private static final Map<String, String> SECID_TO_TENCENT = Map.ofEntries(
-            Map.entry("1.000001", "sh000001"), Map.entry("0.399001", "sz399001"),
-            Map.entry("0.399006", "sz399006"),
-            Map.entry("1.000016", "sh000016"), Map.entry("1.000688", "sh000688"),
-            Map.entry("100.HSI", "hkHSI"), Map.entry("124.HSTECH", "hkHSTECH"),
-            Map.entry("100.DJIA", "us.DJI"), Map.entry("100.NDX", "us.IXIC"),
-            Map.entry("100.SPX", "us.INX"),
-            Map.entry("100.KS11", "kri_KS11"));
-
+    /**
+     * 东财 secid → 腾讯代码 映射来自外部配置（fund.analysis.index-code.secid-to-tencent），
+     * 用于分时/分钟/K线等腾讯 API，代码不写死具体指数映射
+     */
     private String toTencentCode(String secid) {
-        return SECID_TO_TENCENT.getOrDefault(secid, secid);
+        return fundAnalysisProperties.getIndexCode().getSecidToTencent().stream()
+                .filter(m -> secid.equals(m.getCode()))
+                .map(FundAnalysisProperties.IndexMapping::getTarget)
+                .findFirst()
+                .orElse(secid);
+    }
+
+    /**
+     * 东财 secid → 同花顺指数代码（hs_ 前缀）来自外部配置（fund.analysis.index-code.secid-to-ths），
+     * 暂无映射时返回空串，代码不写死具体映射
+     */
+    private String toThsCode(String secid) {
+        return fundAnalysisProperties.getIndexCode().getSecidToThs().stream()
+                .filter(m -> secid.equals(m.getCode()))
+                .map(FundAnalysisProperties.IndexMapping::getTarget)
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Override
+    public List<Map<String, String>> fetchMarketIndexDailyAmounts(String secid) {
+        // 日线成交额属于盘后静态数据（盘中也可能不含当日记录），两次外部调用合计约 1s。
+        // 5日/60日均额依赖的是历史全天数据，分钟级缓存对准确性无影响且可避免每次 Redis 过期后重拉。
+        String cacheKey = secid + ":daily";
+        CachedKline cached = klineCache.get(cacheKey);
+        if (cached != null && System.currentTimeMillis() - cached.timestamp() < KLINE_CACHE_TTL_MS) {
+            return cached.data();
+        }
+
+        String thsCode = toThsCode(secid);
+        if (thsCode == null) {
+            log.warn("No THS mapping for secid {}, skip daily amounts", secid);
+            return new ArrayList<>();
+        }
+        List<Map<String, String>> result = new ArrayList<>();
+        try {
+            String url = "https://d.10jqka.com.cn/v6/line/" + thsCode + "/01/last.js";
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .header("Referer", "http://www.10jqka.com.cn/")
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String body = response.body();
+            if (body == null || body.isBlank()) return result;
+
+            int jsonStart = body.indexOf('{');
+            int jsonEnd = body.lastIndexOf('}');
+            if (jsonStart < 0 || jsonEnd <= jsonStart) return result;
+            String json = body.substring(jsonStart, jsonEnd + 1);
+            JsonNode root = objectMapper.readTree(json);
+            JsonNode data = root.path("data");
+            if (!data.isTextual() || data.asText().isBlank()) return result;
+
+            // 每条格式: 日期,开,高,低,收,成交量(手),成交额(元),涨跌幅,...
+            for (String line : data.asText().split(";")) {
+                if (line.isBlank()) continue;
+                String[] parts = line.split(",");
+                if (parts.length < 7) continue;
+                String rawDate = parts[0].trim();
+                if (rawDate.length() != 8) continue;
+                String isoDate = rawDate.substring(0, 4) + "-" + rawDate.substring(4, 6) + "-" + rawDate.substring(6, 8);
+                String close = parts[4].trim();
+                String amount = parts[6].trim();
+                Map<String, String> day = new LinkedHashMap<>();
+                day.put("date", isoDate);
+                day.put("close", close);
+                day.put("amount", amount);
+                result.add(day);
+            }
+            log.info("Fetched {} daily amount records for {} via THS ({})", result.size(), secid, thsCode);
+            if (!result.isEmpty()) {
+                klineCache.put(cacheKey, new CachedKline(result, System.currentTimeMillis()));
+            }
+        } catch (Exception e) {
+            log.warn("THS daily amounts failed for {}: {}", secid, e.getMessage());
+        }
+        return result;
     }
 
     @Override
     public List<Map<String, String>> fetchMarketIndexMinuteKline(String secid) {
+        // 腾讯 minute/query 快速稳定（约 300ms），东财 push2his 在本机被 WAF 拦截需超时等待约 5s，
+        // 故腾讯优先、东财仅作兜底。
         List<Map<String, String>> result = new ArrayList<>();
+        try {
+            result = fetchMinuteFromTencent(secid);
+            if (!result.isEmpty()) {
+                log.info("Fetched {} minute kline records for {} from Tencent", result.size(), secid);
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("Tencent minute kline failed for {}, trying East Money", secid);
+        }
+
+        // 兜底：East Money push2his（本机常被 WAF 拦截，仅当腾讯异常时使用）
         try {
             String today = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
             String url = String.format(
@@ -2372,7 +2586,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .header("Referer", "https://quote.eastmoney.com/")
-                    .timeout(Duration.ofSeconds(5))
+                    .timeout(Duration.ofSeconds(3))
                     .GET()
                     .build();
 
@@ -2401,18 +2615,9 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             }
             if (!result.isEmpty()) {
                 log.info("Fetched {} minute kline records for {} from East Money", result.size(), secid);
-                return result;
             }
         } catch (Exception e) {
-            log.warn("East Money minute kline failed for {}, trying Tencent", secid);
-        }
-
-        // Fallback: Tencent
-        try {
-            result = fetchMinuteFromTencent(secid);
-            log.info("Fetched {} minute kline records for {} from Tencent", result.size(), secid);
-        } catch (Exception e) {
-            log.error("Failed to fetch minute kline for {} from all sources", secid, e);
+            log.warn("East Money minute kline failed for {}: {}", secid, e.getMessage());
         }
         return result;
     }
@@ -2431,7 +2636,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .header("Referer", "https://quote.eastmoney.com/")
-                    .timeout(Duration.ofSeconds(5))
+                    .timeout(Duration.ofSeconds(3))
                     .GET()
                     .build();
 
@@ -2520,8 +2725,180 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
     }
 
     @Override
-    public List<Map<String, String>> fetchMarketIndexTrend(String secid) {
+    public List<Map<String, String>> fetchMarketIndexTrendDays(String secid, int days) {
+        // 内存缓存：历史分时数据（含上一交易日）相对固定，5 分钟 TTL 可避免 Redis 30s 过期后重拉腾讯接口，
+        // 显著降低成交量对比接口的冷请求耗时
+        String cacheKey = secid + ":trenddays";
+        CachedKline cached = klineCache.get(cacheKey);
+        if (cached != null && System.currentTimeMillis() - cached.timestamp() < KLINE_CACHE_TTL_MS) {
+            return cached.data();
+        }
+        // Tencent day/query 是本机网络环境下唯一稳定快速的数据源（约 300ms），
+        // 而东财 push2 trends2 常被 WAF 拦截需超时等待约 1s，故腾讯优先、东财仅作兜底。
+        List<Map<String, String>> result = fetchTrendDaysFromTencent(secid);
+        if (!result.isEmpty()) {
+            klineCache.put(cacheKey, new CachedKline(result, System.currentTimeMillis()));
+            log.info("Fetched {} multi-day trend points for {} ({} days) via Tencent", result.size(), secid, days);
+            return result;
+        }
+        // 兜底：East Money trends2（返回数据天数更多，仅当腾讯异常时使用）
+        try {
+            String url = "https://push2.eastmoney.com/api/qt/stock/trends2/get?"
+                    + "secid=" + secid
+                    + "&fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13"
+                    + "&fields2=f51,f52,f53,f54,f55,f56,f57,f58"
+                    + "&ndays=" + Math.max(1, days);
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .header("Referer", "https://quote.eastmoney.com/")
+                    .timeout(Duration.ofSeconds(3))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String body = response.body();
+            if (body != null && !body.isEmpty()) {
+                JsonNode root = objectMapper.readTree(body);
+                JsonNode data = root.path("data");
+                if (!data.isMissingNode()) {
+                    JsonNode trends = data.path("trends");
+                    if (trends.isArray()) {
+                        for (JsonNode trend : trends) {
+                            String text = trend.asText("");
+                            if (text.isEmpty()) continue;
+                            // 每行格式: 时间,最新价,均价,涨跌,涨跌幅,成交量,成交额,...
+                            String[] parts = text.split(",");
+                            if (parts.length >= 7) {
+                                Map<String, String> point = new LinkedHashMap<>();
+                                String timeField = parts[0].trim();
+                                if (!timeField.isEmpty()) {
+                                    // ndays>1 时时间形如 "2026-12-18 09:30"，单日可能为 "09:30"
+                                    if (timeField.contains(" ")) {
+                                        int sp = timeField.indexOf(' ');
+                                        point.put("date", timeField.substring(0, sp));
+                                        point.put("time", timeField.substring(sp + 1));
+                                    } else {
+                                        point.put("date", LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE));
+                                        point.put("time", timeField);
+                                    }
+                                    point.put("price", parts[1]);
+                                    point.put("avgPrice", parts[2]);
+                                    point.put("volume", parts[5]);
+                                    point.put("amount", parts[6]);
+                                    result.add(point);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            log.info("Fetched {} multi-day trend points for {} ({} days) via East Money", result.size(), secid, days);
+        } catch (Exception e) {
+            log.warn("East Money multi-day trend failed for {}: {}", secid, e.getMessage());
+        }
+        return result;
+    }
+
+    /**
+     * Fetch intraday trend data for the last few trading days from Tencent day/query.
+     *
+     * <p>腾讯 day/query 接口一次返回最近约 5 个交易日的完整分时数据，
+     * 每条格式为 {@code HHMM price volume amount}，其中 amount 为当日累计成交额（元），
+     * 与东财 trends2 的多日数据结构不同但口径一致（均为累计值，直接取目标时刻最后一条即可）。</p>
+     *
+     * @param secid East Money index secid, e.g. "1.000001"
+     * @return list of {date (yyyy-MM-dd), time (HH:mm), price, avgPrice, volume, amount}
+     */
+    private List<Map<String, String>> fetchTrendDaysFromTencent(String secid) {
         List<Map<String, String>> result = new ArrayList<>();
+        try {
+            String code = toTencentCode(secid);
+            String url = "https://web.ifzq.gtimg.cn/appstock/app/day/query?code=" + code;
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .header("User-Agent", "Mozilla/5.0")
+                    .header("Referer", "http://gu.qq.com/")
+                    .timeout(Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            String body = response.body();
+            if (body == null || body.isBlank()) return result;
+
+            int jsonStart = body.indexOf('{');
+            if (jsonStart < 0) return result;
+            String json = body.substring(jsonStart);
+            JsonNode root = objectMapper.readTree(json);
+            // Response: {"code":0,"data":{"sh000001":{"data":[{"date":"20261218","data":["0930 price vol amount",...]},...]}}}
+            JsonNode days = root.path("data").path(code).path("data");
+            if (!days.isArray()) return result;
+
+            for (JsonNode dayNode : days) {
+                String rawDate = dayNode.path("date").asText("");
+                if (rawDate.length() != 8) continue;
+                String isoDate = rawDate.substring(0, 4) + "-" + rawDate.substring(4, 6) + "-" + rawDate.substring(6, 8);
+                JsonNode dayData = dayNode.path("data");
+                if (!dayData.isArray()) continue;
+                for (JsonNode item : dayData) {
+                    String line = item.asText("");
+                    if (line.isEmpty()) continue;
+                    String[] parts = line.split(" ");
+                    if (parts.length < 4) continue;
+                    // Format: "HHMM price volume amount"
+                    String time = parts[0];
+                    String price = parts[1];
+                    String vol = parts[2];
+                    String amt = parts[3];
+                    if (time.length() == 4) {
+                        time = time.substring(0, 2) + ":" + time.substring(2);
+                    }
+                    Map<String, String> point = new LinkedHashMap<>();
+                    point.put("date", isoDate);
+                    point.put("time", time);
+                    point.put("price", price);
+                    point.put("avgPrice", price);
+                    point.put("volume", vol);
+                    point.put("amount", amt);
+                    result.add(point);
+                }
+            }
+            log.info("Tencent day/query returned {} points for {}", result.size(), secid);
+        } catch (Exception e) {
+            log.warn("Tencent multi-day trend failed for {}: {}", secid, e.getMessage());
+        }
+        return result;
+    }
+
+    @Override
+    public List<Map<String, String>> fetchMarketIndexTrend(String secid) {
+        // 腾讯 minute/query 快速稳定（约 300ms），东财 trends2 在本机被 WAF 拦截需超时等待约 1s，
+        // 故腾讯优先、东财仅作兜底。
+        List<Map<String, String>> result = new ArrayList<>();
+        try {
+            List<Map<String, String>> minuteData = fetchMinuteFromTencent(secid);
+            for (Map<String, String> m : minuteData) {
+                Map<String, String> point = new LinkedHashMap<>();
+                String dt = m.getOrDefault("date", "");
+                String time = dt.contains(" ") ? dt.split(" ")[1] : dt;
+                point.put("time", time);
+                point.put("price", m.getOrDefault("close", "0"));
+                point.put("avgPrice", m.getOrDefault("close", "0"));
+                point.put("volume", m.getOrDefault("volume", "0"));
+                result.add(point);
+            }
+            if (!result.isEmpty()) {
+                log.info("Fetched {} trend points for {} from Tencent", result.size(), secid);
+                return result;
+            }
+        } catch (Exception e) {
+            log.warn("Tencent trend failed for {}, trying East Money", secid);
+        }
+
+        // 兜底：East Money trends2
         try {
             String url = "https://push2.eastmoney.com/api/qt/stock/trends2/get?"
                     + "secid=" + secid
@@ -2532,7 +2909,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                     .uri(URI.create(url))
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                     .header("Referer", "https://quote.eastmoney.com/")
-                    .timeout(Duration.ofSeconds(5))
+                    .timeout(Duration.ofSeconds(3))
                     .GET()
                     .build();
 
@@ -2562,41 +2939,66 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             }
             if (!result.isEmpty()) {
                 log.info("Fetched {} trend points for {} from East Money", result.size(), secid);
-                return result;
             }
-        } catch (Exception e) {
-            log.warn("East Money trend failed for {}, trying Tencent", secid);
-        }
-
-        // Fallback: Tencent minute data as trend
-        try {
-            List<Map<String, String>> minuteData = fetchMinuteFromTencent(secid);
-            for (Map<String, String> m : minuteData) {
-                Map<String, String> point = new LinkedHashMap<>();
-                String dt = m.getOrDefault("date", "");
-                String time = dt.contains(" ") ? dt.split(" ")[1] : dt;
-                point.put("time", time);
-                point.put("price", m.getOrDefault("close", "0"));
-                point.put("avgPrice", m.getOrDefault("close", "0"));
-                point.put("volume", m.getOrDefault("volume", "0"));
-                result.add(point);
-            }
-            log.info("Fetched {} trend points for {} from Tencent", result.size(), secid);
         } catch (Exception e) {
             log.error("Failed to fetch trend for {} from all sources", secid, e);
         }
         return result;
     }
 
-    private Integer mapFundType(String typeName) {
-        if (typeName == null) return 0;
-        if (typeName.contains("股票")) return 1;
-        if (typeName.contains("混合")) return 2;
-        if (typeName.contains("债券")) return 3;
-        if (typeName.contains("货币")) return 4;
-        if (typeName.contains("另类") || typeName.contains("商品")) return 5;
-        if (typeName.contains("FOF") || typeName.contains("基金中基金")) return 6;
-        if (typeName.contains("QDII") || typeName.contains("国际")) return 7;
+    private Integer mapFundType(String typeName, String fundName) {
+        if (typeName == null || typeName.isBlank()) return mapFundTypeByFundName(fundName);
+        String t = typeName;
+        // 一级类型优先
+        if (t.contains("货币")) return 4;
+        if (t.contains("另类") || t.contains("REIT") || t.contains("Reits")) return 5;
+        if (t.contains("FOF") || t.contains("基金中基金")) return 6;
+        if (t.contains("QDII") || t.contains("国际") || t.contains("美元")) return 7;
+        if (t.contains("固收") || t.contains("信用债") || t.contains("债券")) return 3;
+        if (t.contains("股票")) return 1;
+        if (t.contains("混合")) return 2;
+        // 复合子类型：根据基金名称辅助判断
+        String n = fundName == null ? "" : fundName;
+        if (t.contains("指数") || t.contains("ETF") || t.contains("量化") || t.contains("主题")) {
+            if (n.contains("黄金") || n.contains("白银") || n.contains("原油") || n.contains("豆粕")
+                    || n.contains("期货") || n.contains("商品") || n.contains("REIT")) {
+                return 5;
+            }
+            if (n.contains("债") || n.contains("国开") || n.contains("政金") || n.contains("农发")
+                    || n.contains("利率") || n.contains("存单") || n.contains("短融") || n.contains("信用")) {
+                return 3;
+            }
+            if (n.contains("混合") || n.contains("FOF")) {
+                return 2;
+            }
+            // 指数型/ETF/主题基金默认为股票型
+            return 1;
+        }
+        return mapFundTypeByFundName(fundName);
+    }
+
+    private Integer mapFundTypeByFundName(String fundName) {
+        if (fundName == null || fundName.isBlank()) return 0;
+        String n = fundName;
+        // QDII 优先：官方类型名形如 "QDII-混合偏股"/"指数型-海外股票"，
+        // 名称中含 QDII/美元/海外/全球 的按 QDII（7）归类，否则 QDII-混合基金会误判为混合型
+        if (n.contains("QDII") || n.contains("美元") || n.contains("海外") || n.contains("全球")) {
+            return 7;
+        }
+        if (n.contains("黄金") || n.contains("白银") || n.contains("原油") || n.contains("豆粕")
+                || n.contains("期货") || n.contains("商品") || n.contains("REIT")) {
+            return 5;
+        }
+        if (n.contains("混合")) return 2;
+        if (n.contains("债") || n.contains("国开") || n.contains("政金") || n.contains("农发")
+                || n.contains("利率") || n.contains("存单") || n.contains("短融") || n.contains("信用")) {
+            return 3;
+        }
+        if (n.contains("货币")) return 4;
+        if (n.contains("FOF")) return 6;
+        if (n.contains("指数") || n.contains("ETF") || n.contains("量化") || n.contains("股票")) {
+            return 1;
+        }
         return 0;
     }
 
@@ -2611,6 +3013,7 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
             case "6" -> "FOF";
             case "7" -> "QDII";
             case "8" -> "QDII";
+            case "0" -> "未分类";
             default -> "未知";
         };
     }
@@ -2623,19 +3026,22 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
         }
 
         List<Map<String, String>> result = new ArrayList<>();
-        int pageSize = 100;
-        int pages = (limit + pageSize - 1) / pageSize;
+        // rankhandler 响应时间与 pn 成正比（pn=100 需约 2.6s，pn=20 仅需几百 ms），
+        // 因此按实际需要的 limit 请求，避免一次性拉取超量数据拖慢首屏
+        int pageSize = Math.max(1, Math.min(limit, 100));
+        int pages = 1;
 
         for (int page = 1; page <= pages; page++) {
             try {
+                // 使用 HTTPS 访问东方财富排行接口：HTTP 明文请求会触发风控返回"无访问权限"
                 String url = String.format(
-                        "http://fund.eastmoney.com/data/rankhandler.aspx?op=ph&dt=kf&ft=%s&rs=&gs=0&sc=%s&st=%s&pi=%d&pn=%d",
+                        "https://fund.eastmoney.com/data/rankhandler.aspx?op=ph&dt=kf&ft=%s&rs=&gs=0&sc=%s&st=%s&pi=%d&pn=%d",
                         "all", "rzdf", "desc", page, pageSize);
 
                 HttpRequest request = HttpRequest.newBuilder()
                         .uri(URI.create(url))
                         .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                        .header("Referer", "http://fund.eastmoney.com/data/fundranking.html")
+                        .header("Referer", "https://fund.eastmoney.com/data/fundranking.html")
                         .timeout(Duration.ofSeconds(10))
                         .GET()
                         .build();
@@ -2658,11 +3064,15 @@ public class TiantianFundDataSourceAdapter implements FundDataSourcePort {
                             Map<String, String> fund = new LinkedHashMap<>();
                             fund.put("fundCode", fields[0]);
                             fund.put("fundName", fields[1]);
-                            String fundTypeCode = fields.length > 3 ? fields[3] : "";
+                            // rankhandler 接口不返回类型字段（fields[3] 是净值日期而非类型码），
+                            // 按基金名称关键词推断类型，避免 T/D/美元份额类型显示"未知"
+                            String fundTypeCode = String.valueOf(mapFundTypeByFundName(fields[1]));
                             fund.put("fundType", fundTypeCode);
                             fund.put("fundTypeName", getFundTypeName(fundTypeCode));
                             fund.put("dailyReturn", fields.length > 6 ? fields[6] : "");
-                            fund.put("setupDate", fields.length > 4 ? fields[4] : "");
+                            // fields[3] 是净值日期，fields[16] 才是成立日期
+                            fund.put("navDate", fields.length > 3 ? fields[3] : "");
+                            fund.put("setupDate", fields.length > 16 ? fields[16] : "");
                             result.add(fund);
                         }
                     }

@@ -24,7 +24,7 @@
         <AvatarPicker :current-url="userStore.userInfo.avatarUrl" @uploaded="onAvatarUploaded" />
         <h3 class="profile-username">{{ userStore.userInfo.username }}</h3>
         <p class="profile-phone">{{ userStore.userInfo.phone || '-' }}</p>
-        <el-tag :type="getRiskTag(riskLevel)" size="small" class="risk-tag">{{ getRiskLabel(riskLevel) }}</el-tag>
+        <el-tag :type="getRiskLevelTag(riskLevel)" size="small" class="risk-tag">{{ getRiskLevelLabel(riskLevel) }}</el-tag>
       </div>
 
       <div class="card dark-card profile-form-card">
@@ -43,11 +43,7 @@
           </el-form-item>
           <el-form-item label="风险偏好">
             <el-select v-model="riskLevel" style="width: 100%;">
-              <el-option label="保守型 (R1)" :value="1" />
-              <el-option label="稳健型 (R2)" :value="2" />
-              <el-option label="平衡型 (R3)" :value="3" />
-              <el-option label="进取型 (R4)" :value="4" />
-              <el-option label="激进型 (R5)" :value="5" />
+              <el-option v-for="opt in riskLevelOptions" :key="opt.level" :label="opt.label" :value="opt.level" />
             </el-select>
           </el-form-item>
           <el-form-item>
@@ -152,12 +148,17 @@ import { getWatchlist, getWatchlistEstimates, getPortfolioRisk, getPortfolioOver
 import echarts from '@/utils/echarts'
 import { ElMessage } from 'element-plus'
 import AvatarPicker from '@/components/AvatarPicker.vue'
+import { getFundTypeName as sharedGetFundTypeName, loadFundTypes } from '@/utils/fundTypes'
+import { loadAppConfig, userRiskLevels, getRiskLevelLabel, getRiskLevelTag } from '@/utils/appConfig'
 
 const router = useRouter()
 const userStore = useUserStore()
 const loading = ref(false)
 const nickname = ref('')
 const riskLevel = ref(3)
+
+// 风险偏好等级选项（来自后端公开配置，代码不写死）
+const riskLevelOptions = computed(() => userRiskLevels.value)
 
 // ========== 组合分析 ==========
 const portfolioLoading = ref(false)
@@ -181,9 +182,11 @@ const periods = [
   { value: '6m', label: '近6月' },
   { value: '1y', label: '近1年' }
 ]
-const COLORS = ['#f5222d', '#faad14', '#52c41a', '#4f8eff', '#a855f7', '#ec4899', '#14b8a6']
+const COLORS = ['#f5484d', '#faad14', '#00c978', '#4f8eff', '#a855f7', '#ec4899', '#14b8a6']
 
 onMounted(async () => {
+  loadFundTypes()
+  loadAppConfig()
   try {
     const info = await userStore.fetchProfile()
     nickname.value = info.nickname || ''
@@ -207,16 +210,6 @@ onUnmounted(() => {
 
 async function onAvatarUploaded() {
   await userStore.fetchProfile()
-}
-
-function getRiskLabel(level) {
-  const map = { 1: '保守型 R1', 2: '稳健型 R2', 3: '平衡型 R3', 4: '进取型 R4', 5: '激进型 R5' }
-  return map[level] || '平衡型 R3'
-}
-
-function getRiskTag(level) {
-  const map = { 1: 'info', 2: 'success', 3: '', 4: 'warning', 5: 'danger' }
-  return map[level] || ''
 }
 
 async function handleUpdate() {
@@ -262,11 +255,10 @@ async function fetchPortfolioData() {
  */
 function calculateAllocation() {
   const typeMap = {}
-  const typeNames = { 1: '股票型', 2: '混合型', 3: '债券型', 4: '货币型', 5: '另类投资', 6: 'FOF', 7: 'QDII', 8: '美股基金' }
   for (const fund of watchlist.value) {
     const type = fund.fundType || 2
     const amount = Number(estimates.value[fund.fundCode]?.currentValue) || Number(fund.purchaseAmount) || 0
-    if (!typeMap[type]) typeMap[type] = { type, typeName: typeNames[type] || '其他', amount: 0 }
+    if (!typeMap[type]) typeMap[type] = { type, typeName: sharedGetFundTypeName(type) || '其他', amount: 0 }
     typeMap[type].amount += amount
   }
   const total = Object.values(typeMap).reduce((sum, item) => sum + item.amount, 0) || 1
@@ -352,7 +344,7 @@ function renderNavCurve() {
     grid: { left: 50, right: 20, top: 20, bottom: 30 },
     xAxis: { type: 'category', data: dates, axisLabel: { fontSize: 11, color: '#8b8b9e' }, axisLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } } },
     yAxis: { type: 'value', scale: true, axisLabel: { fontSize: 11, color: '#8b8b9e' }, splitLine: { lineStyle: { color: 'rgba(255,255,255,0.04)' } } },
-    series: [{ type: 'line', data: values, smooth: true, symbol: 'none', lineStyle: { color: isUp ? '#f5222d' : '#52c41a', width: 2 }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: isUp ? 'rgba(245,34,45,0.2)' : 'rgba(82,196,26,0.2)' }, { offset: 1, color: isUp ? 'rgba(245,34,45,0.01)' : 'rgba(82,196,26,0.01)' }]) } }]
+    series: [{ type: 'line', data: values, smooth: true, symbol: 'none', lineStyle: { color: isUp ? '#f5484d' : '#00c978', width: 2 }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: isUp ? 'rgba(245,72,77,0.2)' : 'rgba(0,201,120,0.2)' }, { offset: 1, color: isUp ? 'rgba(245,72,77,0.01)' : 'rgba(0,201,120,0.01)' }]) } }]
   })
 }
 

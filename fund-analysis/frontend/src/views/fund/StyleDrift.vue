@@ -220,9 +220,9 @@ const styleCells = computed(() => {
 
   // Color mapping: green for value, yellow for blend, red for growth; intensity by cap size
   const colorMap = {
-    value: ['rgba(82, 196, 26, 0.25)', 'rgba(82, 196, 26, 0.18)', 'rgba(82, 196, 26, 0.10)'],
+    value: ['rgba(0,201,120,0.25)', 'rgba(0,201,120,0.18)', 'rgba(0,201,120,0.10)'],
     blend: ['rgba(250, 173, 20, 0.25)', 'rgba(250, 173, 20, 0.18)', 'rgba(250, 173, 20, 0.10)'],
-    growth: ['rgba(245, 34, 45, 0.25)', 'rgba(245, 34, 45, 0.18)', 'rgba(245, 34, 45, 0.10)']
+    growth: ['rgba(245,72,77,0.25)', 'rgba(245,72,77,0.18)', 'rgba(245,72,77,0.10)']
   }
 
   for (let cap = 0; cap < 3; cap++) {
@@ -347,9 +347,9 @@ function renderGauge() {
         lineStyle: {
           width: 20,
           color: [
-            [0.3, '#52c41a'],
+            [0.3, '#00c978'],
             [0.6, '#faad14'],
-            [1, '#f5222d']
+            [1, '#f5484d']
           ]
         }
       },
@@ -461,9 +461,9 @@ function renderTrend() {
     visualMap: {
       show: false,
       pieces: [
-        { lte: 0.3, color: '#52c41a' },
+        { lte: 0.3, color: '#00c978' },
         { gt: 0.3, lte: 0.6, color: '#faad14' },
-        { gt: 0.6, color: '#f5222d' }
+        { gt: 0.6, color: '#f5484d' }
       ]
     },
     series: [{
@@ -483,8 +483,8 @@ function renderTrend() {
         silent: true,
         lineStyle: { type: 'dashed' },
         data: [
-          { yAxis: 0.3, lineStyle: { color: '#52c41a' }, label: { formatter: '稳定', color: '#52c41a', fontSize: 10 } },
-          { yAxis: 0.6, lineStyle: { color: '#f5222d' }, label: { formatter: '显著', color: '#f5222d', fontSize: 10 } }
+          { yAxis: 0.3, lineStyle: { color: '#00c978' }, label: { formatter: '稳定', color: '#00c978', fontSize: 10 } },
+          { yAxis: 0.6, lineStyle: { color: '#f5484d' }, label: { formatter: '显著', color: '#f5484d', fontSize: 10 } }
         ]
       }
     }]
@@ -661,9 +661,9 @@ onUnmounted(() => {
   border-radius: 50%;
 }
 
-.dot.green { background: #52c41a; }
+.dot.green { background: var(--down-color, #00c978); }
 .dot.yellow { background: #faad14; }
-.dot.red { background: #f5222d; }
+.dot.red { background: var(--up-color, #f5484d); }
 
 /* Trend Chart */
 .chart-card {
@@ -704,9 +704,9 @@ onUnmounted(() => {
   font-family: 'JetBrains Mono', 'SF Mono', monospace;
 }
 
-.level-green { color: #52c41a; }
+.level-green { color: var(--down-color, #00c978); }
 .level-yellow { color: #faad14; }
-.level-red { color: #f5222d; }
+.level-red { color: var(--up-color, #f5484d); }
 
 .style-text {
   font-size: 12px;

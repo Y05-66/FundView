@@ -2,6 +2,7 @@ package com.fundanalysis.application.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fundanalysis.application.port.FundDataSourcePort;
+import com.fundanalysis.config.FundAnalysisProperties;
 import com.fundanalysis.domain.model.FundHolding;
 import com.fundanalysis.infrastructure.persistence.entity.FundHoldingEntity;
 import com.fundanalysis.infrastructure.persistence.entity.FundInfoEntity;
@@ -33,6 +34,7 @@ public class FundMarketRegionService {
     private final FundInfoMapper fundInfoMapper;
     private final FundHoldingMapper fundHoldingMapper;
     private final List<FundDataSourcePort> dataSources;
+    private final FundAnalysisProperties fundAnalysisProperties;
 
     /** 美股市场标识 */
     private static final String REGION_US = "US";
@@ -43,10 +45,15 @@ public class FundMarketRegionService {
     /** 混合市场标识 */
     private static final String REGION_MIXED = "MIXED";
 
-    /** 美股/欧洲市场代码集合 */
-    private static final Set<String> US_EU_MARKETS = Set.of("US", "EU", "UK", "DE", "FR");
-    /** 港股市场代码集合 */
-    private static final Set<String> HK_MARKETS = Set.of("HK");
+    /** 美股/欧洲市场代码集合（来自外部配置 fund.analysis.market-region.us-eu-markets） */
+    private Set<String> usEuMarkets() {
+        return new HashSet<>(fundAnalysisProperties.getMarketRegion().getUsEuMarkets());
+    }
+
+    /** 港股市场代码集合（来自外部配置 fund.analysis.market-region.hk-markets） */
+    private Set<String> hkMarkets() {
+        return new HashSet<>(fundAnalysisProperties.getMarketRegion().getHkMarkets());
+    }
 
     /**
      * 分析基金的投资区域（晨星标准）
@@ -95,9 +102,9 @@ public class FundMarketRegionService {
             if (market != null) {
                 if ("US".equals(market)) {
                     usCount++;
-                } else if (HK_MARKETS.contains(market)) {
+                } else if (hkMarkets().contains(market)) {
                     hkCount++;
-                } else if (US_EU_MARKETS.contains(market)) {
+                } else if (usEuMarkets().contains(market)) {
                     euCount++;
                 }
             }
@@ -130,9 +137,9 @@ public class FundMarketRegionService {
             if (market != null) {
                 if ("US".equals(market)) {
                     usRatio = usRatio.add(ratio);
-                } else if (HK_MARKETS.contains(market)) {
+                } else if (hkMarkets().contains(market)) {
                     hkRatio = hkRatio.add(ratio);
-                } else if (US_EU_MARKETS.contains(market)) {
+                } else if (usEuMarkets().contains(market)) {
                     euRatio = euRatio.add(ratio);
                 }
             }

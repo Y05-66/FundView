@@ -1,0 +1,82 @@
+<view class="page theme-{{theme}}">
+  <!-- 页头 -->
+  <view class="header">
+    <view class="header-left">
+      <text class="page-title">AI 低位选基</text>
+      <text class="page-subtitle">量化初筛净值低位 + AI 二次分析</text>
+    </view>
+    <view class="refresh-btn" bindtap="refresh">
+      <text wx:if="{{refreshing}}">刷新中...</text>
+      <text wx:else>🔄 刷新</text>
+    </view>
+  </view>
+
+  <!-- AI 总结 -->
+  <view class="summary-card" wx:if="{{summary}}">
+    <text class="summary-label">AI 结论</text>
+    <text class="summary-text">{{summary}}</text>
+  </view>
+
+  <!-- 更新时间 -->
+  <view class="update-time" wx:if="{{updatedAt}}">分析时间：{{updatedAt}}（下拉可刷新）</view>
+
+  <!-- 结果列表 -->
+  <view class="picks-list" wx:if="{{picks.length > 0}}">
+    <view class="pick-card" wx:for="{{picks}}" wx:key="fundCode" bindtap="goDetail" data-code="{{item.fundCode}}">
+      <!-- 排名 -->
+      <view class="rank-col">
+        <text class="rank-num {{index < 3 ? 'top' : ''}}">{{item.rank}}</text>
+      </view>
+
+      <!-- 高低位指标 -->
+      <view class="metric-col">
+        <text class="metric-title">位置分位</text>
+        <view class="metric-value-row">
+          <view class="score-bar">
+            <view class="score-fill {{item.positionCls}}" style="width: {{item.positionPercent > 100 ? 100 : item.positionPercent}}%;"></view>
+          </view>
+          <text class="metric-value {{item.positionCls}}">{{item.positionText}}%</text>
+        </view>
+        <text class="metric-desc">距高回撤 {{item.drawdownText}}%</text>
+      </view>
+
+      <!-- 基金信息 -->
+      <view class="info-col">
+        <view class="fund-header">
+          <text class="fund-name">{{item.fundName}}</text>
+          <text class="fund-type">{{item.fundTypeText}}</text>
+        </view>
+        <text class="fund-num">{{item.fundCode}} · 净值 {{item.latestNav}}</text>
+
+        <view class="ai-reason" wx:if="{{item.reason}}">💡{{item.reason}}</view>
+        <view class="ai-risk" wx:if="{{item.riskTip}}">⚠️{{item.riskTip}}</view>
+
+        <view class="returns">
+          <text class="return-item">1月 <text class="{{item.return1mCls}}">{{item.return1mText}}%</text></text>
+          <text class="return-item">3月 <text class="{{item.return3mCls}}">{{item.return3mText}}%</text></text>
+          <text class="return-item">6月 <text class="{{item.return6mCls}}">{{item.return6mText}}%</text></text>
+        </view>
+      </view>
+
+      <!-- AI 评分 -->
+      <view class="score-col" wx:if="{{item.showScore}}">
+        <text class="score-num {{item.scoreCls}}">{{item.scoreText}}</text>
+        <text class="level-tag {{item.scoreCls}}">{{item.levelText}}</text>
+      </view>
+      <view class="score-col" wx:else>
+        <text class="no-score">暂无评分</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 免责声明 -->
+  <view class="disclaimer" wx:if="{{picks.length > 0}}">
+    ⚠️ 本页仅供学习参考，不构成投资建议。基金有风险，投资需谨慎。
+  </view>
+
+  <!-- 空状态 -->
+  <empty wx:if="{{!loading && picks.length === 0}}" text="暂无低位候选基金，请下拉刷新重试" />
+
+  <!-- 加载中 -->
+  <loading wx:if="{{loading}}" text="AI 分析中..." />
+</view>

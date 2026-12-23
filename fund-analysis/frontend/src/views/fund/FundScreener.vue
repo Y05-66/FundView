@@ -216,6 +216,8 @@ import { useRouter } from 'vue-router'
 import { getFundList, addToWatchlist as addWatchlist } from '@/api/fund'
 import { ElMessage } from 'element-plus'
 import { Search, RefreshLeft, Close } from '@element-plus/icons-vue'
+import { loadFundTypes, fundTypes as sharedFundTypes } from '@/utils/fundTypes'
+import { loadAppConfig, screenerRiskOptions as sharedScreenerRiskOptions } from '@/utils/appConfig'
 
 const router = useRouter()
 const loading = ref(false)
@@ -223,13 +225,16 @@ const fundList = ref([])
 const totalFunds = ref(0)
 const pagination = ref({ page: 1, size: 20, total: 0 })
 
-const fundTypes = [
-  { value: 1, label: '股票型', icon: '📈' },
-  { value: 2, label: '混合型', icon: '📊' },
-  { value: 3, label: '债券型', icon: '📋' },
-  { value: 4, label: '货币型', icon: '💰' },
-  { value: 7, label: 'QDII', icon: '🌍' }
-]
+// 基金类型来源于后端 /admin/categories 公开接口（utils/fundTypes 统一加载），
+// 前端不写死任何类型名称，仅按类型码生成确定性图标做展示
+const TYPE_ICONS = ['📈', '📊', '📋', '💰', '🧺', '🌐', '🌍', '🇺🇸']
+const fundTypes = computed(() =>
+  sharedFundTypes.value.map((t, i) => ({
+    value: t.code,
+    label: t.name,
+    icon: TYPE_ICONS[i % TYPE_ICONS.length]
+  }))
+)
 
 const returnOptions = [
   { label: '不限', value: '' },
@@ -239,12 +244,10 @@ const returnOptions = [
   { label: '50% 以上', value: '50+' }
 ]
 
-const riskOptions = [
-  { label: '不限', value: '' },
-  { label: '低风险', value: 'low' },
-  { label: '中风险', value: 'medium' },
-  { label: '高风险', value: 'high' }
-]
+// 风险等级筛选选项（来自后端公开配置 fund.analysis.screener.risk-options，代码不写死）
+const riskOptions = computed(() =>
+  Object.entries(sharedScreenerRiskOptions.value).map(([value, label]) => ({ value, label }))
+)
 
 const assetPresets = [
   { label: '小型 (<10亿)', min: null, max: 10 },
@@ -285,7 +288,7 @@ const activeFilterCount = computed(() => {
 const activeFilterTags = computed(() => {
   const tags = []
   if (filters.fundTypes.length > 0) {
-    tags.push(filters.fundTypes.map(t => fundTypes.find(ft => ft.value === t)?.label).join('+'))
+    tags.push(filters.fundTypes.map(t => fundTypes.value.find(ft => ft.value === t)?.label).join('+'))
   }
   if (filters.minAsset != null || filters.maxAsset != null) {
     if (filters.minAsset && filters.maxAsset) tags.push(`${filters.minAsset}-${filters.maxAsset}亿`)
@@ -366,6 +369,13 @@ function handleSizeChange(newSize) {
 }
 
 async function addToWatchlist(row) {
+  // 游客模式：自选属于个人化功能，需登录后使用
+  const token = localStorage.getItem('token')
+  if (!token) {
+    ElMessage.info('请先登录后添加到自选')
+    router.push({ path: '/login', query: { redirect: router.currentRoute.value.fullPath } })
+    return
+  }
   try {
     await addWatchlist(row.fundCode, 10000)
     ElMessage.success(`已添加 ${row.fundName}`)
@@ -394,6 +404,8 @@ function getColorClass(val) {
 }
 
 onMounted(() => {
+  loadFundTypes()
+  loadAppConfig()
   search()
 })
 </script>
@@ -785,9 +797,9 @@ onMounted(() => {
     border-radius: 4px;
     font-weight: 500;
 
-    &.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+    &.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
     &.type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-    &.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+    &.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
     &.type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
     &.type-7 { background: rgba(20, 184, 166, 0.1); color: #14b8a6; }
   }

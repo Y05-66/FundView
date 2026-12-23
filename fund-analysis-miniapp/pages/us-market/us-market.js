@@ -150,6 +150,12 @@ Page({
 
   /** 添加基金 */
   addFund(e) {
+    // 游客模式：美股自选属于个人化功能，需登录后使用
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录后使用自选', icon: 'none' })
+      wx.navigateTo({ url: '/pages/login/login' })
+      return
+    }
     const { code, name } = e.currentTarget.dataset
     if (this.isAdded(code)) return
     this.saveUserFund(code, name)
@@ -159,6 +165,12 @@ Page({
 
   /** 删除基金 */
   removeFund(e) {
+    // 游客模式：需登录后使用
+    if (!wx.getStorageSync('token')) {
+      wx.showToast({ title: '请先登录后使用自选', icon: 'none' })
+      wx.navigateTo({ url: '/pages/login/login' })
+      return
+    }
     const code = e.currentTarget.dataset.code
     wx.showModal({
       title: '确认删除',

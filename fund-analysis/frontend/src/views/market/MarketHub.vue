@@ -3,7 +3,7 @@
 
   主要功能：
   - 聚合所有行情相关功能入口
-  - 基金列表、排行、涨幅榜、板块、筛选、温度计、大宗、轮动
+  - 基金列表、排行、涨幅榜、板块、筛选
   - 市场指数实时概览
 -->
 <template>
@@ -12,7 +12,6 @@
     <div class="indices-section dark-card">
       <div class="section-header">
         <h3>市场指数</h3>
-        <span class="refresh-time" v-if="indices.length > 0">实时</span>
       </div>
       <div class="indices-grid" v-if="indices.length > 0">
         <div v-for="idx in indices" :key="idx.code" class="index-item">
@@ -81,27 +80,6 @@
         <div class="feature-info">
           <div class="feature-name">基金筛选</div>
           <div class="feature-desc">多条件智能筛选</div>
-        </div>
-      </div>
-      <div class="feature-card dark-card" @click="router.push('/thermometer')">
-        <div class="feature-icon">🌡️</div>
-        <div class="feature-info">
-          <div class="feature-name">市场温度</div>
-          <div class="feature-desc">估值百分位、情绪</div>
-        </div>
-      </div>
-      <div class="feature-card dark-card" @click="router.push('/commodities')">
-        <div class="feature-icon">🛢️</div>
-        <div class="feature-info">
-          <div class="feature-name">大宗行情</div>
-          <div class="feature-desc">黄金、原油等商品</div>
-        </div>
-      </div>
-      <div class="feature-card dark-card" @click="router.push('/sector-rotation')">
-        <div class="feature-icon">🔄</div>
-        <div class="feature-info">
-          <div class="feature-name">行业轮动</div>
-          <div class="feature-desc">四象限信号、动量</div>
         </div>
       </div>
       <div class="feature-card dark-card" @click="router.push('/us-market')">

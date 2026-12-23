@@ -1,3 +1,19 @@
+<!--
+  骨架屏加载组件
+
+  功能：
+  - 数据加载期间展示占位效果，缓解等待焦虑
+  - 支持 table / card / list / chart 四类内置骨架 + 自定义插槽
+  - table：表头 + 多行多列表格占位
+  - card：卡片头 + 多行文本占位
+  - list：头像 + 标题 + 描述占位
+  - chart：图表区域 + 坐标轴占位
+  - 灵活配置行列数、列宽、默认行宽，可选发光扫描动画
+
+  使用方式：
+  <SkeletonLoader type="table" :rows="8" :columns="5" />
+  <SkeletonLoader type="card" @...>...</SkeletonLoader>
+-->
 <template>
   <div class="skeleton-loader" :class="{ 'skeleton-animated': animated }">
     <!-- 表格骨架 -->
@@ -43,16 +59,22 @@
 </template>
 
 <script setup>
+// 骨架屏类型：table 表格 / card 卡片 / list 列表 / chart 图表 / 其余值走默认插槽自定义
 defineProps({
   type: {
     type: String,
     default: 'card',
     validator: (val) => ['table', 'card', 'list', 'chart', 'custom'].includes(val)
   },
+  // 行数（table 骨架的数据行数）
   rows: { type: Number, default: 5 },
+  // 列数（table 骨架的列数量）
   columns: { type: Number, default: 4 },
+  // 每列的宽度数组（下标从0开始，未配置的列自适应）
   columnWidths: { type: Array, default: () => [] },
+  // 每行文本的宽度数组（card 骨架使用）
   lineWidths: { type: Array, default: () => ['100%', '80%', '60%', '90%', '70%'] },
+  // 是否启用发光扫描动画
   animated: { type: Boolean, default: true }
 })
 </script>

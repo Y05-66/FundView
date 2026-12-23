@@ -38,6 +38,8 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = res.user
     localStorage.setItem('token', res.accessToken)
     localStorage.setItem('userInfo', JSON.stringify(res.user))
+    // 清除游客入口标识：正式登录后，下次进入需重新选择身份
+    localStorage.removeItem('guest_entered')
     // 登录后立即获取完整用户信息（含头像）
     try {
       const profile = await getProfile()
@@ -59,6 +61,8 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = res.user
     localStorage.setItem('token', res.accessToken)
     localStorage.setItem('userInfo', JSON.stringify(res.user))
+    // 清除游客入口标识：正式注册后，下次进入需重新选择身份
+    localStorage.removeItem('guest_entered')
     return res
   }
 
@@ -83,6 +87,8 @@ export const useUserStore = defineStore('user', () => {
     userInfo.value = null
     localStorage.removeItem('token')
     localStorage.removeItem('userInfo')
+    // 清除游客入口标识：退出登录后回到入口选择页，重新选择身份
+    localStorage.removeItem('guest_entered')
   }
 
   return { token, userInfo, login, register, fetchProfile, logout }

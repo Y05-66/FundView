@@ -623,9 +623,9 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.type-1 { background: rgba(245, 34, 45, 0.1); color: #f5222d; }
+.type-1 { background: rgba(var(--up-rgb, 245,72,77), 0.1); color: var(--up-color, #f5484d); }
 .type-2 { background: rgba(250, 173, 20, 0.1); color: #faad14; }
-.type-3 { background: rgba(82, 196, 26, 0.1); color: #52c41a; }
+.type-3 { background: rgba(var(--down-rgb, 0,201,120), 0.1); color: var(--down-color, #00c978); }
 .type-4 { background: rgba(79, 142, 255, 0.1); color: #4f8eff; }
 .type-5 { background: rgba(168, 85, 247, 0.1); color: #a855f7; }
 .type-6 { background: rgba(236, 72, 153, 0.1); color: #ec4899; }

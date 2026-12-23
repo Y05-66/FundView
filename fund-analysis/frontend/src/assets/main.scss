@@ -1,3 +1,11 @@
+/* ===================================================
+   全局样式入口
+   - 设计令牌：主题 CSS 自定义变量（可被背景主题 store 覆盖）
+   - 全局基础样式：重置、选中色、body、滚动条
+   - 通用工具类：卡片、状态色、空状态、操作按钮、健康度等级
+   - 统一组件样式：el-table / 布局容器
+   =================================================== */
+
 :root {
   --primary-color: var(--accent-blue, #4f8eff);
   --success-color: #67c23a;
@@ -22,6 +30,43 @@
   --tint-20: rgba(200,200,220,0.2);
   --scrollbar-thumb: rgba(200,200,220,0.15);
   --scrollbar-hover: rgba(200,200,220,0.3);
+
+  /* 全局光影与质感变量 */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--border-primary, var(--tint-06));
+  --shadow-card-hover: 0 10px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(var(--accent-blue-rgb, 79,142,255), 0.18);
+  --glow-accent: 0 0 24px rgba(var(--accent-blue-rgb, 79,142,255), 0.28);
+  --font-mono: 'SF Mono', 'Fira Code', 'JetBrains Mono', 'Cascadia Code', Consolas, 'Liberation Mono', Menlo, monospace;
+  /* 金融数据专用等宽数字字体 */
+  --font-num: 'Barlow', 'DIN Alternate', 'Rajdhani', var(--font-mono);
+  /* 卡片顶部高光线颜色 */
+  --card-glow-line: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1) 30%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.1) 70%, transparent);
+  --up-color: #f5484d;
+  --down-color: #00c978;
+  --up-rgb: 245, 72, 77;
+  --down-rgb: 0, 201, 120;
+}
+
+/* 全局背景氛围光（叠加于主题背景之上，营造景深感） */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(720px 360px at 18% -120px, rgba(var(--accent-blue-rgb, 79,142,255), 0.07), transparent 62%),
+    radial-gradient(820px 420px at 85% 108%, rgba(var(--accent-purple-rgb, 168,85,247), 0.06), transparent 62%);
+  animation: bg-breath 14s ease-in-out infinite alternate;
+}
+
+@keyframes bg-breath {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
 }
 
 * {
@@ -56,14 +101,103 @@ body {
   max-width: 1400px;
   margin: 0 auto;
   padding: 20px;
+  position: relative;
+  z-index: 1;
 }
 
+/* 说明：main-content 等根容器在布局文件中提升层级，确保背景氛围光位于内容之下 */
+
+/* ===================================================
+   统一页面标题（.page-title / .page-header）
+   - 左侧渐变竖条 + 更清晰的层级
+   - 用 !important 覆盖各页面 scoped 旧样式，保证全局统一
+   =================================================== */
+.page-title, .page-header .page-title {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding-left: 12px !important;
+  font-size: 17px !important;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-primary, #e8e8f0) !important;
+
+  &::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 4px;
+    height: 16px;
+    border-radius: 3px;
+    background: var(--accent-gradient);
+    box-shadow: 0 0 8px rgba(var(--accent-blue-rgb, 79,142,255), 0.4);
+  }
+}
+
+/* ===================================================
+   位置徽标（交易状态等）：柔和底色 + 发光点
+   =================================================== */
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--up-color, #f5484d) !important;
+  box-shadow: 0 0 6px var(--up-color, #f5484d) !important;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.live-text {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--up-color, #f5484d) !important;
+}
+
+/* 卡片标题（兼容各页面 .card-header h3 scoped 覆盖） */
+.card-header h3 {
+  padding-left: 10px !important;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/* ===================================================
+   卡片体系：4 档高程（背景 < 卡片 < 悬浮 < 浮层）
+   - gradient 底色 + 顶部 1px 高光线，模拟专业行情面板
+   =================================================== */
 .card {
-  background: var(--card-bg);
-  border-radius: 10px;
+  position: relative;
+  background: linear-gradient(165deg, var(--bg-surface-hover, rgba(26,26,26,0.8)) 0%, var(--bg-surface, rgba(13,13,13,0.7)) 100%);
+  border-radius: var(--radius-lg, 16px);
   padding: 20px;
   margin-bottom: 16px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3), 0 0 0 1px var(--border-primary, rgba(200, 200, 220, 0.03));
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-primary, rgba(200, 200, 220, 0.06));
+  overflow: hidden;
+  transition: box-shadow 0.25s ease, border-color 0.25s ease, transform 0.25s ease;
+
+  /* 顶部高光线：仿专业交易面板的玻璃光泽 */
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 10%;
+    right: 10%;
+    height: 1px;
+    background: var(--card-glow-line);
+    z-index: 1;
+    opacity: 0.8;
+  }
+
+  &:hover {
+    box-shadow: var(--shadow-card-hover);
+    border-color: var(--border-secondary, rgba(200, 200, 220, 0.12));
+    transform: translateY(-1px);
+  }
 }
 
 .card-header {
@@ -72,13 +206,40 @@ body {
   align-items: center;
   margin-bottom: 16px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid rgba(200, 200, 220, 0.07);
 
   h3 {
+    position: relative;
     font-size: 15px;
     font-weight: 600;
     color: var(--text-primary);
+    padding-left: 10px;
+    letter-spacing: 0.02em;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 13px;
+      border-radius: 2px;
+      background: var(--accent-gradient);
+    }
   }
+}
+
+/* 数据数字统一使用等宽数字字体，防止涨跌跳变错位 */
+.stat-value,
+.amount-value,
+.price-value,
+td .num,
+.updown-num,
+.big-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
 .stat-card {
@@ -98,23 +259,66 @@ body {
   }
 }
 
-.text-success { color: var(--success-color); }
-.text-danger { color: var(--danger-color); }
-.text-warning { color: var(--warning-color); }
-.text-rise { color: var(--danger-color); }
-.text-fall { color: var(--success-color); }
+.text-success { color: var(--down-color) !important; }
+.text-danger { color: var(--up-color) !important; }
+.text-warning { color: var(--warning-color) !important; }
+.text-rise { color: var(--up-color) !important; }
+.text-fall { color: var(--down-color) !important; }
+.rise { color: var(--up-color) !important; }
+.fall { color: var(--down-color) !important; }
+
+/* 涨跌幅色与字体统一（覆盖各页面 scoped 旧硬编码色） */
+.text-rise, .text-fall, .rise, .fall {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 涨跌幅标签块（用于列表/表内数字） */
+.updown-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 12px;
+
+  &.rise {
+    color: var(--up-color);
+    background: color-mix(in srgb, var(--up-color) 12%, transparent);
+  }
+
+  &.fall {
+    color: var(--down-color);
+    background: color-mix(in srgb, var(--down-color) 12%, transparent);
+  }
+}
 
 /* 统一表格样式 */
+.el-table {
+  --el-table-border-color: rgba(200, 200, 220, 0.06);
+  --el-table-header-bg-color: transparent;
+  --el-table-row-hover-bg-color: var(--tint-04, rgba(200,200,220,0.04));
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+}
+
 .el-table th.el-table__cell {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--text-secondary, #8b8b9e);
   padding: 10px 8px;
+  background: transparent;
+  border-bottom: 1px solid rgba(200, 200, 220, 0.08) !important;
 }
 
 .el-table td.el-table__cell {
   font-size: 13px;
   padding: 8px;
+  border-bottom: 1px solid rgba(200, 200, 220, 0.05) !important;
+}
+
+/* 表格内数字统一等宽 */
+.el-table .cell {
+  font-variant-numeric: tabular-nums;
 }
 
 /* 统一空状态样式 */

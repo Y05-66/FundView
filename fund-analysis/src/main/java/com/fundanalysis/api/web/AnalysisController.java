@@ -58,23 +58,31 @@ public class AnalysisController {
     /** 分析所需的最少净值数据条数，低于此值将触发自动数据采集 */
     private static final int MIN_NAV_FOR_ANALYSIS = 30;
 
+    /** 分析结果的 Redis 缓存过期时间（分钟） */
+    private static final long ANALYSIS_CACHE_MINUTES = 30;
+
     /**
      * 确保基金有足够的净值数据用于分析
      *
-     * <p>检查数据库中该基金的净值记录数量，如果少于 {@link #MIN_NAV_FOR_ANALYSIS} 条，
-     * 则自动从东方财富采集最近 5 年的净值数据。采集失败不影响后续分析流程，
-     * 仅记录警告日志。</p>
+     * <p>用轻量 count 查询判断净值记录数量（而非全量加载），如果少于
+     * {@link #MIN_NAV_FOR_ANALYSIS} 条，则自动从东方财富采集最近 5 年的净值数据。
+     * 同一基金在 5 分钟内最多触发一次采集，避免分析接口被频繁调用时反复触发外部拉取。
+     * 采集失败不影响后续分析流程，仅记录警告日志。</p>
      *
      * @param code 基金代码
      */
     private void ensureNavData(String code) {
-        List<?> navList = fundDataService.getNavList(code, null);
-        if (navList.size() < MIN_NAV_FOR_ANALYSIS) {
-            try {
-                log.info("基金 {} 净值数据不足，自动采集中...", code);
-                dataCollectionService.collectFundNav(code, LocalDate.now().minusYears(5));
-            } catch (Exception e) {
-                log.warn("分析用净值数据自动采集失败 {}: {}", code, e.getMessage());
+        Long count = fundDataService.countNav(code);
+        if (count == null || count < MIN_NAV_FOR_ANALYSIS) {
+            String throttleKey = "nav-collect-throttle:" + code;
+            Boolean ok = redisCacheService.setIfAbsent(throttleKey, "1", 5, java.util.concurrent.TimeUnit.MINUTES);
+            if (Boolean.TRUE.equals(ok)) {
+                try {
+                    log.info("基金 {} 净值数据不足，自动采集中...", code);
+                    dataCollectionService.collectFundNav(code, LocalDate.now().minusYears(5));
+                } catch (Exception e) {
+                    log.warn("分析用净值数据自动采集失败 {}: {}", code, e.getMessage());
+                }
             }
         }
     }
@@ -90,7 +98,8 @@ public class AnalysisController {
      *   <li>同类基金排名百分位</li>
      * </ul>
      *
-     * <p>调用前会自动检查净值数据充足性，不足时自动采集。</p>
+     * <p>调用前会自动检查净值数据充足性，不足时自动采集。分析结果缓存30分钟，
+     * 净值数据按日更新，该时效可接受。</p>
      *
      * @param code 基金代码（如 "000001"）
      * @return 收益分析结果
@@ -99,8 +108,15 @@ public class AnalysisController {
     @GetMapping("/{code}/performance")
     public ApiResponse<PerformanceDto> getPerformance(
             @Parameter(description = "基金代码") @PathVariable String code) {
+        String cacheKey = "analysis:" + code + ":performance";
+        PerformanceDto cached = redisCacheService.get(cacheKey, PerformanceDto.class);
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
         ensureNavData(code);
-        return ApiResponse.ok(analysisService.getPerformance(code));
+        PerformanceDto result = analysisService.getPerformance(code);
+        redisCacheService.set(cacheKey, result, ANALYSIS_CACHE_MINUTES, java.util.concurrent.TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -115,7 +131,8 @@ public class AnalysisController {
      *   <li>贝塔系数（Beta）</li>
      * </ul>
      *
-     * <p>调用前会自动检查净值数据充足性，不足时自动采集。</p>
+     * <p>调用前会自动检查净值数据充足性，不足时自动采集。分析结果缓存30分钟，
+     * 净值数据按日更新，该时效可接受。</p>
      *
      * @param code 基金代码（如 "000001"）
      * @return 风险指标分析结果
@@ -124,8 +141,15 @@ public class AnalysisController {
     @GetMapping("/{code}/risk")
     public ApiResponse<RiskMetricsDto> getRiskMetrics(
             @Parameter(description = "基金代码") @PathVariable String code) {
+        String cacheKey = "analysis:" + code + ":risk";
+        RiskMetricsDto cached = redisCacheService.get(cacheKey, RiskMetricsDto.class);
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
         ensureNavData(code);
-        return ApiResponse.ok(analysisService.getRiskMetrics(code));
+        RiskMetricsDto result = analysisService.getRiskMetrics(code);
+        redisCacheService.set(cacheKey, result, ANALYSIS_CACHE_MINUTES, java.util.concurrent.TimeUnit.MINUTES);
+        return ApiResponse.ok(result);
     }
 
     /**
@@ -156,7 +180,8 @@ public class AnalysisController {
     /**
      * 批量获取基金分析数据（收益、风险、健康度）
      *
-     * <p>一次性返回所有分析数据，避免多次API调用。只调用一次 ensureNavData，减少数据库查询。</p>
+     * <p>一次性返回所有分析数据，避免多次API调用。只调用一次 ensureNavData，减少数据库查询。
+     * 整体结果缓存30分钟，命中时直接返回，避免重复计算。</p>
      *
      * @param code 基金代码
      * @return 包含 performance、risk、healthScore 的 Map
@@ -165,6 +190,12 @@ public class AnalysisController {
     @GetMapping("/{code}/batch")
     public ApiResponse<Map<String, Object>> getBatchAnalysis(
             @Parameter(description = "基金代码") @PathVariable String code) {
+        String cacheKey = "analysis:" + code + ":batch";
+        Map<String, Object> cached = redisCacheService.get(cacheKey,
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+        if (cached != null) {
+            return ApiResponse.ok(cached);
+        }
         ensureNavData(code);
 
         Map<String, Object> result = new HashMap<>();
@@ -172,6 +203,7 @@ public class AnalysisController {
         result.put("risk", analysisService.getRiskMetrics(code));
         result.put("healthScore", analysisService.getHealthScore(code));
 
+        redisCacheService.set(cacheKey, result, ANALYSIS_CACHE_MINUTES, java.util.concurrent.TimeUnit.MINUTES);
         return ApiResponse.ok(result);
     }
 

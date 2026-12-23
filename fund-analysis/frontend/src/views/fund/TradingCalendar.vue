@@ -364,7 +364,7 @@ onMounted(() => {
 }
 
 .event-dividend {
-  background: #f5222d;
+  background: var(--up-color, #f5484d);
 }
 
 .event-ex-rights {
@@ -435,8 +435,8 @@ onMounted(() => {
 }
 
 .type-dividend {
-  background: rgba(245, 34, 45, 0.1);
-  color: #f5222d;
+  background: rgba(var(--up-rgb, 245,72,77), 0.1);
+  color: var(--up-color, #f5484d);
 }
 
 .type-ex-rights {
